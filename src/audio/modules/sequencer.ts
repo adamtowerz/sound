@@ -7,7 +7,8 @@ const LOOKAHEAD = 0.12;
 const INTERVAL_MS = 25;
 
 /**
- * A 16-step monophonic sequencer playing sixteenth notes.
+ * A 16-step sequencer playing sixteenth notes. Each step holds a note, a
+ * chord, or nothing; a chord's notes all start and end together.
  *
  * Timers on the main thread are imprecise, so notes aren't played "now":
  * a timer wakes every 25 ms and emits every note due in the next 120 ms with
@@ -17,11 +18,11 @@ export const sequencer: ModuleDefinition = {
   type: 'sequencer',
   label: 'Sequencer',
   category: 'control',
-  description: 'A 16-step melody sequencer. Click the grid to place notes; press play.',
+  description: 'A 16-step sequencer. Click the grid to place notes; stack several in a step for a chord. Press play.',
   inputs: [],
   outputs: [{ id: 'notes', label: 'Notes', kind: 'note' }],
   params: [
-    { id: 'pattern', type: 'data', default: '0,,7,,12,10,7,,5,,3,,7,5,3,' },
+    { id: 'pattern', type: 'data', default: '0+3+7,,7,,12,10,7,,5+8+12,,3,,7,5,3,' },
     { id: 'tempo', label: 'Tempo', type: 'number', min: 40, max: 240, default: 120, unit: 'bpm' },
     { id: 'gate', label: 'Gate', type: 'number', min: 0.05, max: 1, default: 0.5 },
     { id: 'octave', label: 'Octave', type: 'enum', options: ['1', '2', '3', '4', '5', '6'], default: '3' },
@@ -40,12 +41,11 @@ export const sequencer: ModuleDefinition = {
 
     const schedule = () => {
       while (nextTime < ctx.currentTime + LOOKAHEAD) {
-        const offset = pattern[nextStep];
-        if (offset !== null) {
-          const note = 12 * (num(p.octave) + 1) + offset;
-          emit('notes', { type: 'noteOn', note, velocity: 1, time: nextTime });
-          emit('notes', { type: 'noteOff', note, time: nextTime + stepDuration() * num(p.gate) });
-        }
+        const end = nextTime + stepDuration() * num(p.gate);
+        const notes = pattern[nextStep].map((offset) => 12 * (num(p.octave) + 1) + offset);
+        // All of a chord's note-ons before any note-off, so receivers see the whole chord.
+        for (const note of notes) emit('notes', { type: 'noteOn', note, velocity: 1, time: nextTime });
+        for (const note of notes) emit('notes', { type: 'noteOff', note, time: end });
         scheduled.push({ step: nextStep, time: nextTime });
         if (scheduled.length > 8) scheduled.shift();
         nextTime += stepDuration();

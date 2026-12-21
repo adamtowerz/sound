@@ -43,9 +43,12 @@ passed to `<Tldraw licenseKey=…>`.
   (`src/canvas/restrictTldraw.ts`).
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
-- **Sequence** a melody with the Sequencer: click or drag on its grid to place
-  notes (one per step, over an octave), click a note again to remove it, and
-  press Play. Tempo, gate length and octave are adjustable while it plays.
+- **Sequence** melodies and chords with the Sequencer: click a cell to add a
+  note to that step (several in one step play together as a chord), click it
+  again to remove it, drag to paint or erase, and press Play. Tempo, gate
+  length and octave are adjustable (and patchable) while it plays. The
+  Oscillator is paraphonic, so chords sound through one patch: up to 6
+  voices, sharing the filter, envelope and amp after it.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Architecture

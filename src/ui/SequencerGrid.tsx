@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
-import { formatPattern, parsePattern, PITCHES, STEPS, type Pattern } from '../audio/pattern';
+import { formatPattern, parsePattern, PITCHES, STEPS, toggleNote, type Pattern } from '../audio/pattern';
 import { useEngineStatus } from './useEngine';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -15,8 +15,9 @@ interface Props {
 
 /**
  * Transport and piano-roll grid for the Sequencer module. Columns are steps,
- * rows are pitches (high at the top); each step holds at most one note.
- * Click or drag to paint notes; click a note again to clear it.
+ * rows are pitches (high at the top). A step can hold several notes, which
+ * play together as a chord. Click a cell to add a note, click it again to
+ * remove it; drag to paint (or erase, if the drag started on a note).
  */
 export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props) {
   const pattern = parsePattern(text);
@@ -31,30 +32,32 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
     return () => window.removeEventListener('pointerup', end);
   }, []);
 
-  const write = (next: Pattern, step: number) => {
+  const write = (next: Pattern, step: number, added: boolean) => {
     onChange(formatPattern(next));
-    const offset = next[step];
-    // Audition placed notes while stopped, so you hear what you're writing.
-    if (offset !== null && !playing && status === 'running') {
-      const note = 12 * (octave + 1) + offset;
+    // Audition what you're writing while stopped: the whole chord at that step.
+    if (added && !playing && status === 'running') {
       const now = engine.now();
-      engine.emit(nodeId, 'notes', { type: 'noteOn', note, velocity: 1, time: now });
-      engine.emit(nodeId, 'notes', { type: 'noteOff', note, time: now + 0.15 });
+      for (const offset of next[step]) {
+        const note = 12 * (octave + 1) + offset;
+        engine.emit(nodeId, 'notes', { type: 'noteOn', note, velocity: 1, time: now });
+        engine.emit(nodeId, 'notes', { type: 'noteOff', note, time: now + 0.2 });
+      }
     }
+  };
+
+  const setCell = (step: number, pitch: number, on: boolean) => {
+    if (pattern[step].includes(pitch) === on) return;
+    write(pattern.map((notes, i) => (i === step ? toggleNote(notes, pitch) : notes)), step, on);
   };
 
   const onDown = (step: number, pitch: number) => {
-    const erasing = pattern[step] === pitch;
+    const erasing = pattern[step].includes(pitch);
     paint.current = erasing ? 'erase' : 'draw';
-    write(pattern.map((n, i) => (i === step ? (erasing ? null : pitch) : n)), step);
+    setCell(step, pitch, !erasing);
   };
 
   const onEnter = (step: number, pitch: number) => {
-    if (paint.current === 'draw' && pattern[step] !== pitch) {
-      write(pattern.map((n, i) => (i === step ? pitch : n)), step);
-    } else if (paint.current === 'erase' && pattern[step] === pitch) {
-      write(pattern.map((n, i) => (i === step ? null : n)), step);
-    }
+    if (paint.current) setCell(step, pitch, paint.current === 'draw');
   };
 
   const rows = Array.from({ length: PITCHES }, (_, i) => PITCHES - 1 - i);
@@ -69,7 +72,7 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
         >
           {playing ? '■ Stop' : '▶ Play'}
         </button>
-        <button className="transport-button" onClick={() => onChange(formatPattern(Array(STEPS).fill(null)))}>
+        <button className="transport-button" onClick={() => onChange(formatPattern(Array.from({ length: STEPS }, () => [])))}>
           Clear
         </button>
       </div>
@@ -77,12 +80,13 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
         {rows.map((pitch) => (
           <div key={pitch} className={`sequencer-row ${BLACK.has(pitch % 12) ? 'black' : ''}`}>
             <span className="sequencer-note">{pitch % 12 === 0 ? `C${octave + Math.floor(pitch / 12)}` : ''}</span>
-            {pattern.map((n, step) => (
+            {pattern.map((notes, step) => (
               <div
                 key={step}
                 className={[
                   'sequencer-cell',
-                  n === pitch && 'on',
+                  notes.includes(pitch) && 'on',
+                  notes.length > 1 && 'chord',
                   step === playhead && 'playhead',
                   step % 4 === 0 && 'beat',
                 ]

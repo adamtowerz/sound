@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sequencer } from './modules/sequencer';
-import { formatPattern, parsePattern, STEPS } from './pattern';
+import { formatPattern, parsePattern, STEPS, toggleNote } from './pattern';
 import type { NoteEvent } from './types';
 import { defaultParams } from './util';
 
@@ -13,7 +13,18 @@ describe('pattern', () => {
   it('pads short patterns and drops out-of-range pitches', () => {
     const p = parsePattern('3,99,-1,x');
     expect(p).toHaveLength(STEPS);
-    expect(p.slice(0, 5)).toEqual([3, null, null, null, null]);
+    expect(p.slice(0, 5)).toEqual([[3], [], [], [], []]);
+  });
+
+  it('holds chords: several notes in a step, sorted and without duplicates', () => {
+    const p = parsePattern('7+0+3,,12+12+99');
+    expect(p.slice(0, 3)).toEqual([[0, 3, 7], [], [12]]);
+    expect(formatPattern(p)).toBe('0+3+7,,12' + ','.repeat(STEPS - 3));
+  });
+
+  it('toggles single notes in and out of a step', () => {
+    expect(toggleNote([0, 7], 3)).toEqual([0, 3, 7]);
+    expect(toggleNote([0, 3, 7], 3)).toEqual([0, 7]);
   });
 });
 
@@ -51,6 +62,16 @@ describe('sequencer scheduling', () => {
     expect(ons[1].time - ons[0].time).toBeCloseTo(0.125);
     const firstOff = events.find((e) => e.type === 'noteOff')!;
     expect(firstOff.time - ons[0].time).toBeCloseTo(0.0625);
+  });
+
+  it('plays a chord’s notes together: every note-on before any note-off', () => {
+    const seq = create({ pattern: '0+4+7', tempo: 120, gate: 0.5, octave: '3' });
+    seq.command!('play');
+    advance(0.05);
+    expect(events.map((e) => e.type)).toEqual(['noteOn', 'noteOn', 'noteOn', 'noteOff', 'noteOff', 'noteOff']);
+    expect(events.slice(0, 3).map((e) => e.note)).toEqual([48, 52, 55]);
+    expect(new Set(events.slice(0, 3).map((e) => e.time)).size).toBe(1);
+    expect(new Set(events.slice(3).map((e) => e.time)).size).toBe(1);
   });
 
   it('only schedules a short way ahead of the audio clock', () => {
