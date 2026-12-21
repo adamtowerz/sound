@@ -134,7 +134,9 @@ before the speakers. Every module also shows a live scope of its output.
   shared transport/clock so several sequencers stay in sync, running the timer
   in a Worker (browsers throttle main-thread timers in background tabs, which
   would cause gaps), and longer patterns, velocity and ties.
-- **Polyphony.** Today a patch is monophonic. The likely route is to let a
+- **Polyphony.** Today a patch is paraphonic at most: the Oscillator plays
+  chords, but every note shares one filter, envelope and amp, so the notes of
+  a chord can't be shaped separately. The likely route to full polyphony is to let a
   sub-patch (an "instrument") be instantiated once per voice, with a voice
   allocator distributing notes, so a user-built synth can be reused by
   sequencers as a single node.
