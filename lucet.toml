@@ -4,8 +4,23 @@
 # Agents work on the Mac in a sandbox limited to their worktree.
 [worktree]
 isolation = "macos-sandbox"
+setup = { run = "npm install", incremental = true }
+# Keep a built copy of main so new worktrees start with node_modules.
+template = true
 
+[sandbox]
 # `gh` works as you inside the sandbox, so agents can create the GitHub
 # repository, push, and open pull requests.
-[sandbox]
 gh = true
+# Node comes from nvm; npm's download cache must be writable. ~/.npmrc is
+# deliberately not allowed (it can hold registry tokens).
+readable = ["~/.nvm"]
+writable = ["~/.npm"]
+
+[[ports]]
+name = "web"
+container = 5173   # ignored on the Mac; Vite listens on $LUCET_PORT_WEB
+
+[run.web]
+description = "Vite dev server"
+command = 'npm run dev -- --port "$LUCET_PORT_WEB" --strictPort'
