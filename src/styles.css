@@ -544,14 +544,15 @@ body,
   margin-left: 2px;
 }
 
-.sequencer-cell.playhead {
+/* Cell states are scoped to the row so they beat the black-key row background above. */
+.sequencer-row .sequencer-cell.playhead {
   background: #2f3540;
 }
 
-.sequencer-cell.on {
+.sequencer-row .sequencer-cell.on {
   background: var(--text);
 }
 
-.sequencer-cell.on.playhead {
+.sequencer-row .sequencer-cell.on.playhead {
   background: var(--bright);
 }
