@@ -52,15 +52,22 @@ passed to `<Tldraw licenseKey=…>`.
   into it): click a cell to add a note to that step (several in one
   step play together as a chord), click it again to remove it, drag to paint
   or erase. A Sequencer holds one pattern and plays a step per tick on CLK;
-  DIV slows it to every 2nd, 4th… tick, a reset (with the ticks on CLK, or
-  anything into RESET, e.g. another Sequencer's END) sends it back to step 1,
-  and END fires each time its loop comes round. The Oscillator is paraphonic, so chords sound through one
+  a reset (with the ticks on CLK, or anything into RESET, e.g. another
+  Sequencer's END) sends it back to step 1, and END fires each time its loop
+  comes round.
+- **Change a clock's rate** with Rate, on the cable between a clock and what
+  it drives: ticks out = ticks in × MULT ÷ DIV (÷16 for bars, ×2 for double
+  time, 3:2 for triplets), SWING delays every second tick, SHIFT moves which
+  input tick a division lands on. Resets pass through. The Oscillator is paraphonic, so chords sound through one
   patch: up to 6 voices, sharing the filter, envelope and amp after it.
 - **Arrange** a song with several Sequencers and an Arranger in front of
-  them. The Arranger routes the Clock's ticks to its outputs, A–D: each step
-  (a bar, at ÷16) is any set of lanes, so one sequence, several at once (a
-  chord of sequences) or none (silence). Click cells to toggle lanes, drag to
-  paint across bars; LENGTH sets where the song loops. Patch each output into
+  them. The Arranger routes the ticks on its CLK to its outputs, A–D: each
+  step is any set of lanes, so one sequence, several at once (a chord of
+  sequences) or none (silence). STEP moves the song on, so a step lasts as
+  long as whatever feeds it says: a Clock through a Rate at ÷16 for a bar,
+  a Sequencer's END for one pass of that pattern (nothing in STEP: every CLK
+  tick). Click cells to toggle lanes, drag to paint; LENGTH sets where the
+  song loops. Patch each output into
   a different Sequencer's CLK and only the chosen ones play; the rest wait
   where they are. Resets pass down every lane, and ON SWITCH chooses whether
   a sequencer coming back in RESTARTs from its top or RESUMEs where it paused.

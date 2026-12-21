@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eventRanks } from './graph';
 import { arranger } from './modules/arranger';
 import { clock } from './modules/clock';
+import { rate } from './modules/rate';
 import { sequencer } from './modules/sequencer';
 import { formatPattern, parsePattern, STEPS, toggleNote } from './pattern';
 import type { ModuleDefinition, ModuleEvent, ModuleInstance, NoteEvent } from './types';
@@ -58,12 +59,6 @@ describe('sequencer', () => {
     expect(firstOff.time - 1).toBeCloseTo(0.0625); // gate × the tick period
   });
 
-  it('divides the clock', () => {
-    const seq = make(sequencer, ctx, { pattern: '0,2,4,5', div: '2' });
-    for (let i = 0; i < 4; i++) tick(seq.instance, i * 0.125);
-    expect(ons(seq.notes()).map((e) => e.note)).toEqual([48, 50]);
-  });
-
   it('plays a chord’s notes together: every note-on before any note-off', () => {
     const seq = make(sequencer, ctx, { pattern: '0+4+7' });
     tick(seq.instance, 0);
@@ -98,45 +93,59 @@ describe('sequencer', () => {
 
 describe('arranger', () => {
   const ctx = { currentTime: 0 };
-  /** Which output each clock tick went to, one letter per bar of 16 ticks. */
-  const lanesPerBar = (out: { port: string; event: ModuleEvent }[], bars: number) =>
-    Array.from({ length: bars }, (_, bar) => {
+  /** Plays `n` bars of 16 CLK ticks, 0.1 s apart, with a STEP at the start of each. */
+  const bars = (m: ModuleInstance, n: number) => {
+    m.setPatched!(new Set(['clock', 'step']));
+    for (let i = 0; i < 16 * n; i++) {
+      if (i % 16 === 0) tick(m, i * 0.1, 'step');
+      tick(m, i * 0.1);
+    }
+  };
+  /** Which output each CLK tick went to, one entry per bar. */
+  const lanesPerBar = (out: { port: string; event: ModuleEvent }[], n: number) =>
+    Array.from({ length: n }, (_, bar) => {
       const ticks = out.filter((o) => o.event.type === 'trigger' && Math.floor(Math.round(o.event.time * 10) / 16) === bar);
-      const ports = new Set(ticks.map((o) => o.port));
-      return [...ports].join('') || '-';
+      return [...new Set(ticks.map((o) => o.port))].join('') || '-';
     }).join(' ');
 
-  it('routes each bar’s ticks to every lane in its step: one, several, or none', () => {
-    const arr = make(arranger, ctx, { sequence: '0,0+1,,3', length: 4, div: '16' });
-    for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
+  it('routes each step’s ticks to every lane in it: one, several, or none', () => {
+    const arr = make(arranger, ctx, { sequence: '0,0+1,,3', length: 4 });
+    bars(arr.instance, 6);
     expect(lanesPerBar(arr.out, 6)).toBe('a ab - d a ab');
   });
 
-  it('loops at LENGTH, so trailing silent bars are part of the song', () => {
-    const arr = make(arranger, ctx, { sequence: '0', length: 3, div: '16' });
-    for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
+  it('loops at LENGTH, so trailing silent steps are part of the song', () => {
+    const arr = make(arranger, ctx, { sequence: '0', length: 3 });
+    bars(arr.instance, 6);
     expect(lanesPerBar(arr.out, 6)).toBe('a - - a - -');
   });
 
-  it('starts over on a reset, arriving with the ticks or on RESET, and passes it down every lane', () => {
-    for (const port of ['clock', 'reset']) {
-      const arr = make(arranger, ctx, { sequence: '1,0', length: 2, div: '4', entry: 'resume' });
-      for (let i = 0; i < 6; i++) tick(arr.instance, i * 0.1); // into bar 2 (lane a)
+  it('with nothing in STEP, takes a step on every CLK tick', () => {
+    const arr = make(arranger, ctx, { sequence: '0,1,,2', length: 4 });
+    for (let i = 0; i < 6; i++) tick(arr.instance, i);
+    expect(arr.out.filter((o) => o.event.type === 'trigger').map((o) => o.port)).toEqual(['a', 'b', 'c', 'a', 'b']);
+  });
+
+  it('starts over on a reset, arriving on CLK, STEP or RESET, and passes it down every lane', () => {
+    for (const port of ['clock', 'step', 'reset']) {
+      const arr = make(arranger, ctx, { sequence: '1,0', length: 2, entry: 'resume' });
+      bars(arr.instance, 2);
       arr.out.length = 0;
-      arr.instance.onEvent!(port, { type: port === 'clock' ? 'reset' : 'trigger', time: 0.6 });
-      tick(arr.instance, 0.6);
+      arr.instance.onEvent!(port, { type: 'reset', time: 5 });
+      tick(arr.instance, 5, 'step');
+      tick(arr.instance, 5);
       expect(arr.out.map((o) => `${o.port}:${o.event.type}`)).toEqual(['a:reset', 'b:reset', 'c:reset', 'd:reset', 'b:trigger']);
     }
   });
 
   it('on switch, restarts a sequencer coming back in, or lets it resume', () => {
     const resets = (entry: string) => {
-      const arr = make(arranger, ctx, { sequence: '0,1,1,0', length: 4, div: '4', entry });
-      for (let i = 0; i < 16; i++) tick(arr.instance, i * 0.1);
-      return arr.out.filter((o) => o.event.type === 'reset').map((o) => `${o.port}@${Math.round(o.event.time * 10)}`);
+      const arr = make(arranger, ctx, { sequence: '0,1,1,0', length: 4, entry });
+      bars(arr.instance, 4);
+      return arr.out.filter((o) => o.event.type === 'reset').map((o) => `${o.port}@${Math.round(o.event.time * 10) / 16}`);
     };
     // A lane gets a reset each time it comes back in, not while it stays in.
-    expect(resets('restart')).toEqual(['a@0', 'b@4', 'a@12']);
+    expect(resets('restart')).toEqual(['a@0', 'b@1', 'a@3']);
     expect(resets('resume')).toEqual([]);
   });
 
@@ -146,12 +155,62 @@ describe('arranger', () => {
     const lanes: Record<string, ModuleInstance> = { a: seqA.instance, b: seqB.instance };
     const arr = arranger.create(
       { ctx: ctx as AudioContext, destination: null!, emit: (port, event) => lanes[port]?.onEvent!('clock', event) },
-      { ...defaultParams(arranger), sequence: '0,0+1', length: 2, div: '16' },
+      { ...defaultParams(arranger), sequence: '0,0+1', length: 2 },
     );
-    for (let i = 0; i < 16 * 4; i++) tick(arr, i * 0.1);
+    bars(arr, 4);
     // A plays every bar; B joins it on bars 2 and 4, starting its own pattern from the top.
     expect(ons(seqA.notes()).map((e) => Math.round(e.time * 10))).toEqual([0, 16, 32, 48]);
     expect(ons(seqB.notes()).map((e) => Math.round(e.time * 10))).toEqual([16, 48]);
+  });
+});
+
+describe('rate', () => {
+  const ctx = { currentTime: 0 };
+  /** Output tick times, in input ticks (input ticks are sixteenths at 120 bpm, 0.125 s apart). */
+  const run = (params: Record<string, number>, inputs = 16) => {
+    const r = make(rate, ctx, params);
+    for (let i = 0; i < inputs; i++) tick(r.instance, i * 0.125);
+    return r.out.filter((o) => o.event.type === 'trigger').map((o) => Math.round(o.event.time * 800) / 100);
+  };
+
+  it('passes ticks through at 1:1', () => {
+    expect(run({}, 4)).toEqual([0, 1, 2, 3]);
+  });
+
+  it('divides', () => {
+    expect(run({ div: 4 })).toEqual([0, 4, 8, 12]);
+  });
+
+  it('multiplies, placing extra ticks by the measured input spacing', () => {
+    expect(run({ mult: 2 }, 3)).toEqual([0, 0.5, 1, 1.5, 2, 2.5]);
+  });
+
+  it('takes any ratio: 3:2 is a triplet feel', () => {
+    expect(run({ mult: 3, div: 2 }, 4).map((t) => Math.round(t * 100) / 100)).toEqual([0, 0.67, 1.33, 2, 2.67, 3.33]);
+  });
+
+  it('swings every second output tick', () => {
+    expect(run({ div: 2, swing: 0.5 }, 8)).toEqual([0, 3, 4, 7]);
+  });
+
+  it('shifts which input tick a division lands on', () => {
+    expect(run({ div: 4, shift: 1 })).toEqual([1, 5, 9, 13]);
+  });
+
+  it('passes resets through and lines the output back up', () => {
+    const r = make(rate, ctx, { div: 4 });
+    for (let i = 0; i < 6; i++) tick(r.instance, i * 0.1);
+    r.instance.onEvent!('clock', { type: 'reset', time: 0.6 });
+    for (let i = 6; i < 10; i++) tick(r.instance, i * 0.1);
+    expect(r.out.map((o) => `${o.event.type}@${Math.round(o.event.time * 10)}`)).toEqual(['trigger@0', 'trigger@4', 'reset@6', 'trigger@6']);
+  });
+
+  it('carries on in step when the ratio changes', () => {
+    const r = make(rate, ctx, { div: 4 });
+    for (let i = 0; i < 6; i++) tick(r.instance, i * 0.1);
+    r.instance.setParam('div', 2);
+    for (let i = 6; i < 10; i++) tick(r.instance, i * 0.1);
+    expect(r.out.map((o) => Math.round(o.event.time * 10))).toEqual([0, 4, 6, 8]);
   });
 });
 

@@ -201,6 +201,44 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         break;
       }
 
+      case 'rate': {
+        // Input ticks (top) against output ticks (bottom) over two bars of input.
+        const mult = Math.max(1, Math.round(num(p.mult)));
+        const div = Math.max(1, Math.round(num(p.div)));
+        const shift = Math.max(0, Math.round(num(p.shift)));
+        const swing = num(p.swing);
+        const window = 32;
+        const pad = 6;
+        const toX = (pos: number) => pad + (pos / window) * (width - pad * 2);
+        const mid = height / 2;
+        g.font = `400 8px 'Roboto Mono', monospace`;
+        g.fillStyle = '#4A535E';
+        g.fillText('IN', pad, 11);
+        g.fillText('OUT', pad, mid + 11);
+        for (let k = 0; k < window; k++) {
+          g.fillStyle = k % 16 === 0 ? COLORS.text : k % 4 === 0 ? COLORS.dim : '#3A424C';
+          g.fillRect(toX(k), 16, 1, mid - 22);
+        }
+        for (let j = 0; ; j++) {
+          const pos = shift + (j * div) / mult + (j % 2 === 1 ? (swing * div) / mult : 0);
+          if (pos >= window) break;
+          g.fillStyle = COLORS.bright;
+          g.fillRect(toX(pos) - 0.5, mid + 16, 2, mid - 22);
+        }
+        const status = engine.getStatus(nodeId);
+        if (status?.playing && status.step !== undefined) {
+          const x = toX(((status.step - 1) % window + window) % window);
+          g.strokeStyle = COLORS.dim;
+          g.setLineDash([2, 3]);
+          g.beginPath();
+          g.moveTo(x + 0.5, 12);
+          g.lineTo(x + 0.5, height - 2);
+          g.stroke();
+          g.setLineDash([]);
+        }
+        break;
+      }
+
       case 'delay': {
         const time = num(p.time);
         const fb = num(p.feedback);

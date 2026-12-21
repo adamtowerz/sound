@@ -57,7 +57,7 @@ export interface RowLayout {
 }
 
 /** What the data band shows, drawn by ui/Viz.tsx, or a module's own UI. */
-export type BandKind = 'scope' | 'history' | 'filter' | 'level' | 'delay' | 'output' | 'keyboard' | 'sequencer' | 'arranger' | 'clock';
+export type BandKind = 'scope' | 'history' | 'filter' | 'level' | 'delay' | 'output' | 'keyboard' | 'sequencer' | 'arranger' | 'clock' | 'rate';
 
 export interface ModuleLayout {
   width: number;
@@ -84,6 +84,7 @@ const BANDS: Record<string, { kind: BandKind; width?: number; height?: number }>
   },
   arranger: { kind: 'arranger', width: SEQUENCER_WIDTH },
   clock: { kind: 'clock' },
+  rate: { kind: 'rate' },
 };
 
 /**

@@ -8,8 +8,8 @@ import { bindWire } from './WireBindingUtil';
 /**
  * A small paraphonic synth playing a little song, so a first visit makes sound
  * straight away (press play on the Clock): an Arranger routes the Clock's
- * ticks to one of two Sequencers each bar, so the song goes verse, verse,
- * turn, turn …
+ * ticks to the Sequencers chosen for each bar (a Rate at ÷16 steps it once a
+ * bar), so the song goes verse, verse, turn, turn …
  */
 export function createDemoPatch(editor: Editor) {
   const ids: Record<string, ReturnType<typeof createShapeId>> = {};
@@ -31,7 +31,8 @@ export function createDemoPatch(editor: Editor) {
   };
 
   editor.run(() => {
-    module('clock', 'clock', -2020, -160);
+    module('clock', 'clock', -2420, -260);
+    module('bars', 'rate', -2020, 20, { div: 16 });
     module('arr', 'arranger', -1640, -300);
     module('verse', 'sequencer', -1020, -560);
     module('turn', 'sequencer', -1020, -200, { pattern: '3+7+10,,10,,12,10,7,,0+3+7,,7,,3,5,7,' });
@@ -43,8 +44,11 @@ export function createDemoPatch(editor: Editor) {
     module('amp', 'amp', 760, -120, { level: 0 });
     module('out', 'output', 1120, -120);
 
-    // One cable carries the Clock's ticks and its reset; the Arranger passes both on.
+    // One cable carries the Clock's ticks and its reset; the Arranger routes both on.
     wire('clock', 'clock', 'arr', 'clock');
+    // A Rate at ÷16 turns sixteenths into bars, so the song moves on a bar at a time.
+    wire('clock', 'clock', 'bars', 'clock');
+    wire('bars', 'out', 'arr', 'step');
     wire('arr', 'a', 'verse', 'clock');
     wire('arr', 'b', 'turn', 'clock');
     for (const seq of ['verse', 'turn']) {

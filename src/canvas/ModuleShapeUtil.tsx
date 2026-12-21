@@ -239,7 +239,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
     const analyser = engine.getAnalyser(nodeId);
     const status = engine.getStatus(nodeId);
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
-    if (def.type === 'sequencer' || def.type === 'arranger' || def.type === 'clock') activity = status?.playing ? 1 : 0;
+    if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
     if (led.current) led.current.style.background = warn ? COLORS.warning : mix('#3A424C', COLORS.bright, activity * 1.4);
     const value = readout(def, paramsRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
@@ -284,6 +284,14 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
       const mask = s.values?.lanes ?? 0;
       const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
       return `BAR ${s.step + 1} → ${lanes || 'REST'}`;
+    }
+    case 'rate': {
+      const mult = Math.round(num(p.mult));
+      const div = Math.round(num(p.div));
+      if (mult === div) return '×1';
+      if (mult === 1) return `÷${div}`;
+      if (div === 1) return `×${mult}`;
+      return `×${mult}/${div}`;
     }
     case 'clock': {
       const s = engine.getStatus(nodeId);

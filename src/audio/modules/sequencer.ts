@@ -2,12 +2,9 @@ import { parsePattern, STEPS } from '../pattern';
 import type { ModuleDefinition } from '../types';
 import { num } from '../util';
 
-/** Clock divisions: how many clock ticks each step lasts. */
-export const DIVISIONS = ['1', '2', '4', '8', '16'] as const;
-
 /**
- * A 16-step sequencer: one pattern, played one step per tick on CLK (divided
- * by DIV), at the tick's exact time. Each step holds a note, a chord, or
+ * A 16-step sequencer: one pattern, played one step per tick on CLK, at the
+ * tick's exact time (a Rate in front of CLK changes how fast that is). Each step holds a note, a chord, or
  * nothing. It has no clock of its own, so whatever feeds CLK decides when (and
  * whether) it plays: a Clock directly, or an Arranger that routes ticks to
  * one sequencer at a time. Without ticks it simply waits where it is.
@@ -30,13 +27,12 @@ export const sequencer: ModuleDefinition = {
   params: [
     { id: 'pattern', type: 'data', default: '0+3+7,,7,,12,10,7,,5+8+12,,3,,7,5,3,' },
     { id: 'gate', label: 'Gate', type: 'number', min: 0.05, max: 1, default: 0.5 },
-    { id: 'div', label: 'Div', type: 'enum', options: DIVISIONS, default: '1' },
     { id: 'octave', label: 'Octave', type: 'enum', options: ['1', '2', '3', '4', '5', '6'], default: '3' },
   ],
   create({ ctx, emit }, initial) {
     const p = { ...initial };
     let pattern = parsePattern(String(p.pattern));
-    /** Clock ticks since the last reset. */
+    /** Steps since the last reset. */
     let ticks = 0;
     let lastTick: number | null = null;
     /** Seconds between clock ticks, measured. */
@@ -53,13 +49,10 @@ export const sequencer: ModuleDefinition = {
       // Ticks can pause (an Arranger routing them elsewhere); keep the last real period then.
       if (lastTick !== null && time > lastTick && time - lastTick < 1) period = time - lastTick;
       lastTick = time;
-      const div = num(p.div) || 1;
-      const tick = ticks++;
-      if (tick % div !== 0) return;
-      const step = (tick / div) % STEPS;
+      const step = ticks++ % STEPS;
       if (step === 0 && looped) emit('end', { type: 'trigger', time });
       looped = true;
-      const end = time + period * div * num(p.gate);
+      const end = time + period * num(p.gate);
       const notes = pattern[step].map((offset) => 12 * (num(p.octave) + 1) + offset);
       // All of a chord's note-ons before any note-off, so receivers see the whole chord.
       for (const note of notes) emit('notes', { type: 'noteOn', note, velocity: 1, time });

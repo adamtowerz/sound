@@ -11,10 +11,11 @@ import { lfo } from './lfo';
 import { noise } from './noise';
 import { oscillator } from './oscillator';
 import { output } from './output';
+import { rate } from './rate';
 import { sequencer } from './sequencer';
 
 /** Every module, with an input for each of its number parameters (see patchable.ts). */
-export const MODULES: ModuleDefinition[] = [oscillator, noise, lfo, envelope, filter, amp, delay, clock, keys, sequencer, arranger, output].map(withParamInputs);
+export const MODULES: ModuleDefinition[] = [oscillator, noise, lfo, envelope, filter, amp, delay, clock, rate, keys, sequencer, arranger, output].map(withParamInputs);
 
 const byType = new Map(MODULES.map((m) => [m.type, m]));
 
