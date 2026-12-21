@@ -29,9 +29,9 @@ passed to `<Tldraw licenseKey=…>`.
   or off a port to remove it. Inputs marked `∿` modulate a parameter (e.g. an
   LFO into a filter's cutoff).
 - **Navigate** with two-finger scroll to pan and pinch to zoom.
-- Everything tldraw offers works alongside: undo/redo, copy/paste, multi-select,
-  and annotating with notes, text and drawings. Double-click a slider's row to
-  reset it.
+- Undo/redo, copy/paste, duplicate and multi-select come from tldraw. Its
+  drawing tools, shape styles and media pasting are switched off
+  (`src/canvas/restrictTldraw.ts`). Double-click a slider's row to reset it.
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
 - The document is saved in the browser (IndexedDB) automatically.
