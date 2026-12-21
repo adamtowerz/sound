@@ -65,6 +65,10 @@ export function Canvas() {
         }
       }}
       deleteKeyCode={['Backspace', 'Delete']}
+      // Trackpad-first navigation: two-finger scroll pans, pinch (or ctrl/⌘ + wheel) zooms.
+      panOnScroll
+      zoomOnScroll={false}
+      zoomOnPinch
       forceColorMode="dark"
       minZoom={0.1}
       maxZoom={2.5}
