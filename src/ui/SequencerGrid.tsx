@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
-import { formatPattern, parsePattern, PITCHES, STEPS, toggleNote } from '../audio/pattern';
+import { formatPattern, parsePattern, PITCHES, toggleNote } from '../audio/pattern';
 import { useEngineStatus } from './useEngine';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -17,7 +17,8 @@ interface Props {
  * Piano-roll grid for the Sequencer module. Columns are steps, rows are
  * pitches (high at the top). A step can hold several notes, which play
  * together as a chord. Click a cell to add a note, click it again to remove
- * it; drag to paint (or erase, if the drag started on a note).
+ * it; drag to paint (or erase, if the drag started on a note). Clearing the
+ * whole pattern is on the module's context menu.
  */
 export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props) {
   const pattern = parsePattern(text);
@@ -62,12 +63,6 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
 
   return (
     <div className="sequencer">
-      <div className="sequencer-transport">
-        <span className="transport-spacer" />
-        <button className="transport-button" onClick={() => onChange(formatPattern(Array.from({ length: STEPS }, () => [])))}>
-          Clear
-        </button>
-      </div>
       <div className="sequencer-grid" onPointerLeave={() => (paint.current = null)}>
         {rows.map((pitch) => (
           <div key={pitch} className={`sequencer-row ${BLACK.has(pitch % 12) ? 'black' : ''}`}>

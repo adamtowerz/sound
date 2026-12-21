@@ -55,6 +55,57 @@ body,
 
 .tl-container.tl-theme__dark {
   --color-background: var(--canvas);
+  --tl-color-panel: var(--panel);
+  --tl-color-low: var(--panel);
+  --tl-color-divider: var(--line);
+  --tl-color-text-1: var(--bright);
+  --tl-color-text-3: var(--dim);
+  --tl-color-muted-2: #262b32;
+  --tl-color-hint: #262b32;
+}
+
+/* Menus (context menu, main menu, submenus): dense rows, condensed labels, mono shortcuts. */
+.tlui-menu {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+}
+
+.tlui-menu__group {
+  padding: 2px 0;
+}
+
+.tlui-menu .tlui-button__menu {
+  height: 24px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.tlui-menu .tlui-button__menu::after {
+  inset: 1px 3px;
+  border-radius: 2px;
+}
+
+.tlui-menu .tlui-button__label {
+  font: 600 12px var(--label-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tlui-menu .tlui-kbd {
+  margin-inline-start: 18px;
+  font: 400 10px var(--mono-font);
+}
+
+.tlui-menu .tlui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tlui-menu[data-size='medium'] > .tlui-menu__group {
+  min-width: 128px;
 }
 
 .tl-background {
@@ -483,13 +534,6 @@ body,
   user-select: none;
 }
 
-.sequencer-transport {
-  display: flex;
-  gap: 6px;
-  height: 30px;
-  padding-bottom: 6px;
-}
-
 .transport-button {
   padding: 0 12px;
   font: 600 11px var(--label-font);
@@ -532,10 +576,6 @@ body,
   align-self: center;
   font: 400 8px var(--mono-font);
   color: var(--dim);
-}
-
-.transport-spacer {
-  flex: 1;
 }
 
 /* Arranger */

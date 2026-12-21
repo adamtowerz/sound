@@ -31,6 +31,9 @@ passed to `<Tldraw licenseKey=…>`.
   on the right edge, inputs on the left). Plug shapes tell signal types apart:
   ● audio, ○ modulation, ■ notes. Only matching kinds connect. Drag a wire's
   end to move it, or off a socket to remove it.
+- **Right-click a module** for its own commands, above tldraw's usual ones:
+  Clear pattern (Sequencer), Clear song (Arranger), and Reset knobs (every
+  module; a pattern or song is kept).
 - **Turn knobs** by dragging vertically (Shift for fine control); double-click
   to reset; click an option knob to step through its options. A patched cable
   acts on top of its row's knob: the knob still sets the base value, a dot

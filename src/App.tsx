@@ -1,4 +1,5 @@
 import { Tldraw, type Editor, type TLComponents } from 'tldraw';
+import { ContextMenu } from './canvas/ContextMenu';
 import { createDemoPatch } from './canvas/demoPatch';
 import { keepWiresAtBottom } from './canvas/keepWiresAtBottom';
 import { ModuleShapeUtil } from './canvas/ModuleShapeUtil';
@@ -17,6 +18,7 @@ const bindingUtils = [WireBindingUtil];
 // style panel, and no page menu (see canvas/restrictTldraw.ts).
 const components: TLComponents = {
   SharePanel: AudioToggle,
+  ContextMenu,
   Toolbar: null,
   StylePanel: null,
   PageMenu: null,

@@ -25,7 +25,6 @@ export const KEYBOARD_WIDTH = 260;
 export const KEYBOARD_HEIGHT = 88;
 export const SEQUENCER_WIDTH = 420;
 export const SEQUENCER_PADDING = 8;
-export const SEQUENCER_TRANSPORT_HEIGHT = 30;
 export const SEQUENCER_ROW_HEIGHT = 12;
 export const PORT_RADIUS = 7;
 
@@ -80,7 +79,7 @@ const BANDS: Record<string, { kind: BandKind; width?: number; height?: number }>
   sequencer: {
     kind: 'sequencer',
     width: SEQUENCER_WIDTH,
-    height: SEQUENCER_PADDING * 2 + SEQUENCER_TRANSPORT_HEIGHT + PITCHES * SEQUENCER_ROW_HEIGHT,
+    height: SEQUENCER_PADDING * 2 + PITCHES * SEQUENCER_ROW_HEIGHT,
   },
   arranger: { kind: 'arranger', width: SEQUENCER_WIDTH, height: 190 },
   clock: { kind: 'clock' },
