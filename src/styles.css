@@ -538,55 +538,27 @@ body,
   flex: 1;
 }
 
-.slot-tab {
-  position: relative;
-  width: 30px;
-  font: 600 12px var(--label-font);
-  letter-spacing: 0.08em;
-  color: var(--dim);
-  background: var(--node);
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  cursor: pointer;
-}
-
-.slot-tab.empty {
-  color: #4a535e;
-}
-
-.slot-tab.active {
-  color: var(--bright);
-  border-color: #6b7580;
-}
-
-/* The pattern that's playing gets a light under its letter. */
-.slot-tab.playing::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  margin-left: -2px;
-  border-radius: 50%;
-  background: var(--bright);
-}
-
 /* Arranger */
+/* Rows are placed to line up with the output jacks (see ArrangerGrid). */
 .arranger {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  position: relative;
   height: 100%;
-  padding: 8px;
   user-select: none;
 }
 
 .arranger-bars,
 .arranger-row {
+  position: absolute;
+  left: 8px;
+  right: 8px;
   display: grid;
   grid-template-columns: 24px repeat(16, 1fr);
   gap: 0 1px;
+}
+
+.arranger-bars {
+  top: 0;
+  align-items: center;
 }
 
 .arranger-bars span {
@@ -597,10 +569,6 @@ body,
 
 .arranger-bars span.playhead {
   color: var(--bright);
-}
-
-.arranger-row {
-  flex: 1;
 }
 
 .arranger-name {
@@ -616,6 +584,10 @@ body,
 
 .arranger-cell.beat {
   margin-left: 2px;
+}
+
+.arranger-row.live .arranger-name {
+  color: var(--bright);
 }
 
 .arranger-cell.held {

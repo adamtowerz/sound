@@ -175,10 +175,8 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
             <SequencerGrid
               nodeId={shape.id}
               pattern={String(params.pattern ?? '')}
-              slot={String(params.slot ?? 'A')}
               octave={Number(params.octave)}
               onChange={(pattern) => setParam('pattern', pattern)}
-              onSlot={(slot) => setParam('slot', slot)}
             />
           </div>
         ) : band.kind === 'arranger' ? (
@@ -273,12 +271,13 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'keys': return `C${p.octave}`;
     case 'sequencer': {
       const s = engine.getStatus(nodeId);
-      const slot = 'ABCD'[s?.values?.slot ?? 0];
-      return s?.playing && s.step !== undefined ? `${slot} · STEP ${s.step + 1}/16` : `${slot} · WAITING FOR CLOCK`;
+      return s?.playing && s.step !== undefined ? `STEP ${s.step + 1}/16` : 'WAITING';
     }
     case 'arranger': {
       const s = engine.getStatus(nodeId);
-      return s?.playing && s.step !== undefined ? `BAR ${s.step + 1}` : 'WAITING FOR CLOCK';
+      if (!s?.playing || s.step === undefined) return 'WAITING FOR CLOCK';
+      const lane = s.values?.lane;
+      return `BAR ${s.step + 1} → ${lane === undefined ? '—' : 'ABCD'[lane]}`;
     }
     case 'clock': {
       const s = engine.getStatus(nodeId);

@@ -7,8 +7,9 @@ import { bindWire } from './WireBindingUtil';
 
 /**
  * A small paraphonic synth playing a little song, so a first visit makes sound
- * straight away (press play on the Clock): the Clock steps an Arranger, which
- * picks which of the Sequencer's patterns plays each bar.
+ * straight away (press play on the Clock): an Arranger routes the Clock's
+ * ticks to one of two Sequencers each bar, so the song goes verse, verse,
+ * turn, turn …
  */
 export function createDemoPatch(editor: Editor) {
   const ids: Record<string, ReturnType<typeof createShapeId>> = {};
@@ -31,8 +32,9 @@ export function createDemoPatch(editor: Editor) {
 
   editor.run(() => {
     module('clock', 'clock', -2020, -160);
-    module('arr', 'arranger', -1640, -480);
-    module('seq', 'sequencer', -1020, -220);
+    module('arr', 'arranger', -1640, -300);
+    module('verse', 'sequencer', -1020, -560);
+    module('turn', 'sequencer', -1020, -200, { pattern: '3+7+10,,10,,12,10,7,,0+3+7,,7,,3,5,7,' });
     module('keys', 'keys', -400, 380);
     module('lfo', 'lfo', -350, 150, { rate: 0.5, depth: 0.6 });
     module('osc', 'oscillator', 0, -200);
@@ -43,11 +45,14 @@ export function createDemoPatch(editor: Editor) {
 
     wire('clock', 'clock', 'arr', 'clock');
     wire('clock', 'reset', 'arr', 'reset');
-    wire('clock', 'clock', 'seq', 'clock');
-    wire('clock', 'reset', 'seq', 'reset');
-    wire('arr', 'pattern', 'seq', 'select');
-    wire('seq', 'notes', 'osc', 'pitch');
-    wire('seq', 'notes', 'env', 'gate');
+    wire('clock', 'reset', 'verse', 'reset');
+    wire('clock', 'reset', 'turn', 'reset');
+    wire('arr', 'a', 'verse', 'clock');
+    wire('arr', 'b', 'turn', 'clock');
+    for (const seq of ['verse', 'turn']) {
+      wire(seq, 'notes', 'osc', 'pitch');
+      wire(seq, 'notes', 'env', 'gate');
+    }
     wire('keys', 'notes', 'osc', 'pitch');
     wire('keys', 'notes', 'env', 'gate');
     wire('osc', 'out', 'filter', 'in');

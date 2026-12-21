@@ -49,16 +49,15 @@ passed to `<Tldraw licenseKey=…>`.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
   and RESET into it): click a cell to add a note to that step (several in one
   step play together as a chord), click it again to remove it, drag to paint
-  or erase. It holds four patterns, A–D, on the tabs above the grid; DIV slows
-  it to every 2nd, 4th… tick, and END fires each time its loop comes round.
-  The Oscillator is paraphonic, so chords sound through one patch: up to 6
-  voices, sharing the filter, envelope and amp after it.
-- **Arrange** a song by sequencing sequencers. The PATTERN knob picks the
-  Sequencer's pattern; patch notes into its PATTERN socket and they pick it
-  instead (C = A, C♯ = B, D = C, D♯ = D), from the start of the next loop.
-  The Arranger is a sequencer made for this: a bar per step (at ÷16), each
-  choosing a pattern or holding the last, looping after its last choice. But
-  any note source works: another Sequencer, or Keys played live.
+  or erase. A Sequencer holds one pattern and plays a step per tick on CLK;
+  DIV slows it to every 2nd, 4th… tick, and END fires each time its loop
+  comes round. The Oscillator is paraphonic, so chords sound through one
+  patch: up to 6 voices, sharing the filter, envelope and amp after it.
+- **Arrange** a song with several Sequencers and an Arranger in front of
+  them. The Arranger routes the Clock's ticks to one of its outputs, A–D, at
+  a time: each step (a bar, at ÷16) picks a lane or holds the last, looping
+  after its last choice. Patch each output into a different Sequencer's CLK
+  and only the chosen one plays; the rest wait where they are.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Architecture
@@ -134,13 +133,12 @@ each target's `onEvent`.
 
 **Time is a signal.** Only the Clock keeps time: a lookahead scheduler (a
 25 ms timer emitting every tick due in the next 120 ms with its exact time).
-Sequencers and the Arranger step on its ticks, so a song is a patch: a Clock
-stepping an Arranger whose notes choose a Sequencer's pattern. For that to
-work, a module that controls another must hear each tick first, or the
-controlled one would already have played the step at that time.
+Everything that steps is driven by its ticks, so a song is a patch: a Clock
+feeding an Arranger that routes its ticks to one Sequencer at a time. Each
+module does one job (keep time, choose, play a pattern). Where one module's
+events feed another's, the upstream one should react first:
 `graph.ts`'s `eventRanks` ranks modules by how far their events reach, and
-the engine delivers every event to higher-ranked targets first. Pattern
-changes then take effect at the next loop start, so patterns stay whole.
+the engine delivers every event to higher-ranked targets first.
 
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto

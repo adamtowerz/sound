@@ -3,7 +3,7 @@ import { eventRanks } from './graph';
 import { arranger } from './modules/arranger';
 import { clock } from './modules/clock';
 import { sequencer } from './modules/sequencer';
-import { formatPattern, formatSlots, parsePattern, parseSlots, slotOfNote, SLOTS, STEPS, toggleNote } from './pattern';
+import { formatPattern, parsePattern, STEPS, toggleNote } from './pattern';
 import type { ModuleDefinition, ModuleEvent, ModuleInstance, NoteEvent } from './types';
 import { defaultParams } from './util';
 
@@ -30,17 +30,6 @@ describe('pattern', () => {
     expect(toggleNote([0, 3, 7], 3)).toEqual([0, 7]);
   });
 
-  it('keeps four slots; a pattern saved before slots is slot A', () => {
-    const slots = parseSlots('0,,7');
-    expect(slots).toHaveLength(SLOTS);
-    expect(slots[0].slice(0, 3)).toEqual([[0], [], [7]]);
-    expect(slots[1].every((s) => s.length === 0)).toBe(true);
-    expect(parseSlots(formatSlots(parseSlots('0|3+7|12')))).toEqual(parseSlots('0|3+7|12'));
-  });
-
-  it('picks slots by pitch class: C is A, C♯ is B …', () => {
-    expect([60, 61, 62, 63, 64].map(slotOfNote)).toEqual([0, 1, 2, 3, 0]);
-  });
 });
 
 /** A module created against a fake clock, collecting what it emits. */
@@ -92,38 +81,53 @@ describe('sequencer', () => {
     expect(seq.out.filter((o) => o.port === 'end')).toHaveLength(1);
   });
 
-  it('switches pattern from PATTERN notes at the start of the next loop', () => {
-    const seq = make(sequencer, ctx, { pattern: '0|7' });
-    seq.instance.setPatched!(new Set(['select', 'clock']));
-    tick(seq.instance, 0); // loop 1, step 0: A
-    seq.instance.onEvent!('select', { type: 'noteOn', note: 61, velocity: 1, time: 0.5 }); // C♯ = B
-    for (let i = 1; i <= STEPS; i++) tick(seq.instance, i * 0.1);
-    expect(ons(seq.notes()).map((e) => e.note)).toEqual([48, 55]); // B from loop 2
-  });
 
-  it('follows the PATTERN knob only while no cable is patched into PATTERN', () => {
-    const seq = make(sequencer, ctx, { pattern: '0|7' });
-    seq.instance.setPatched!(new Set(['select']));
-    seq.instance.setParam('slot', 'B');
+  it('waits where it is while no ticks arrive, and carries on from there', () => {
+    const seq = make(sequencer, ctx, { pattern: '0,2,4,5' });
     tick(seq.instance, 0);
-    expect(ons(seq.notes()).at(-1)!.note).toBe(48);
-    seq.instance.setPatched!(new Set());
-    ctx.currentTime = 10; // stopped: takes effect straight away
-    seq.instance.setParam('slot', 'B');
-    tick(seq.instance, 0, 'reset');
-    tick(seq.instance, 20);
-    expect(ons(seq.notes()).at(-1)!.note).toBe(55);
+    tick(seq.instance, 0.125);
+    tick(seq.instance, 10); // ticks went elsewhere for a while
+    expect(ons(seq.notes()).map((e) => e.note)).toEqual([48, 50, 52]);
   });
 });
 
 describe('arranger', () => {
   const ctx = { currentTime: 0 };
+  /** Which output each clock tick went to, one letter per bar of 16 ticks. */
+  const lanesPerBar = (out: { port: string; event: ModuleEvent }[], bars: number) =>
+    Array.from({ length: bars }, (_, bar) => {
+      const ports = new Set(out.filter((o) => Math.floor(Math.round(o.event.time * 10) / 16) === bar).map((o) => o.port));
+      return [...ports].join('') || '-';
+    }).join(' ');
 
-  it('sends one pattern choice per bar, holding on empty steps, and loops at its last choice', () => {
+  it('routes every clock tick to the chosen lane, a bar per step, holding on empty steps and looping at the last choice', () => {
     const arr = make(arranger, ctx, { sequence: '0,,1,3', div: '16' });
     for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
-    const choices = arr.out.filter((o) => o.event.type === 'noteOn').map((o) => [(o.event as NoteEvent).note - 60, Math.round(o.event.time * 10) / 16]);
-    expect(choices).toEqual([[0, 0], [1, 2], [3, 3], [0, 4]]);
+    expect(lanesPerBar(arr.out, 6)).toBe('a a b d a a');
+    expect(arr.out).toHaveLength(16 * 6);
+    expect(arr.out.every((o) => o.event.type === 'trigger')).toBe(true);
+  });
+
+  it('sends nothing until a step chooses a lane, and forgets the lane on reset', () => {
+    const arr = make(arranger, ctx, { sequence: ',1', div: '4' });
+    for (let i = 0; i < 8; i++) tick(arr.instance, i * 0.1);
+    expect(arr.out.map((o) => o.port)).toEqual(['b', 'b', 'b', 'b']);
+    tick(arr.instance, 1, 'reset');
+    tick(arr.instance, 1.1);
+    expect(arr.out).toHaveLength(4);
+  });
+
+  it('drives sequencers patched to its lanes one at a time', () => {
+    const seqA = make(sequencer, ctx, { pattern: '0' });
+    const seqB = make(sequencer, ctx, { pattern: '7' });
+    const arr = arranger.create(
+      { ctx: ctx as AudioContext, destination: null!, emit: (port, event) => (port === 'a' ? seqA : seqB).instance.onEvent!('clock', event) },
+      { ...defaultParams(arranger), sequence: '0,1', div: '16' },
+    );
+    for (let i = 0; i < 16 * 4; i++) tick(arr, i * 0.1);
+    // A plays bars 1 and 3, B bars 2 and 4; each starts its pattern from the top.
+    expect(ons(seqA.notes()).map((e) => Math.round(e.time * 10))).toEqual([0, 32]);
+    expect(ons(seqB.notes()).map((e) => Math.round(e.time * 10))).toEqual([16, 48]);
   });
 });
 
@@ -151,7 +155,7 @@ describe('clock', () => {
 });
 
 describe('event delivery order', () => {
-  it('ranks a module that controls another above it, so it hears the clock first', () => {
+  it('ranks a module that drives another above it, so it hears an event first', () => {
     const ranks = eventRanks({
       nodes: [
         { id: 'clk', type: 'clock', params: {} },
@@ -161,12 +165,13 @@ describe('event delivery order', () => {
       ],
       edges: [
         { source: 'clk', sourceHandle: 'clock', target: 'arr', targetHandle: 'clock' },
-        { source: 'clk', sourceHandle: 'clock', target: 'seq', targetHandle: 'clock' },
-        { source: 'arr', sourceHandle: 'pattern', target: 'seq', targetHandle: 'select' },
+        { source: 'clk', sourceHandle: 'reset', target: 'seq', targetHandle: 'reset' },
+        { source: 'arr', sourceHandle: 'a', target: 'seq', targetHandle: 'clock' },
         { source: 'seq', sourceHandle: 'notes', target: 'osc', targetHandle: 'pitch' },
       ],
     });
     expect(ranks.get('arr')!).toBeGreaterThan(ranks.get('seq')!);
+    expect(ranks.get('clk')!).toBeGreaterThan(ranks.get('arr')!);
     expect(ranks.get('osc')).toBe(0);
   });
 });
