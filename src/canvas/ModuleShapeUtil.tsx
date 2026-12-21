@@ -286,6 +286,10 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
       const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
       return `Step ${s.step + 1} → ${lanes || 'rest'}`;
     }
+    case 'compressor': {
+      const r = engine.getStatus(nodeId)?.values?.reduction ?? 0;
+      return `GR ${r > 0.05 ? '−' : ''}${r.toFixed(1)} dB`;
+    }
     case 'valve': return engine.getStatus(nodeId)?.values?.open ? 'Open' : 'Closed';
     case 'rate': {
       const mult = Math.round(num(p.mult));

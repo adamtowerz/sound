@@ -71,6 +71,12 @@ passed to `<Tldraw licenseKey=…>`.
   cells to toggle lanes, drag to paint; LENGTH sets where the song loops.
   Resets pass down every lane, and ON SWITCH chooses whether a sequencer
   coming back in RESTARTs from its top or RESUMEs where it paused.
+- **Compress** with the Compressor: above THRESHOLD, RATIO dB in becomes 1 dB
+  out (soft knee), over ATTACK and RELEASE. Patch a signal into SIDE and it
+  listens to that instead (a kick ducking a pad); GR puts out how far it's
+  turning down, 0–1, to modulate anything else. Its band shows the transfer
+  curve with the signal's live position on it, a gain reduction meter, and
+  the last few seconds of gain reduction. Makeup gain: an Amp after it.
 - **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
   a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
   notes), with the same restart/resume choice. Resets always pass.
@@ -186,6 +192,9 @@ before the speakers. Every module also shows a live scope of its output.
   sub-patch (an "instrument") be instantiated once per voice, with a voice
   allocator distributing notes, so a user-built synth can be reused by
   sequencers as a single node.
+- **Audio-thread DSP.** The Compressor's DSP (`audio/dsp/compressor.ts`) is a
+  plain class run by an AudioWorklet (`worklets/compressor.worklet.ts`), so it
+  is unit tested without Web Audio; that's the pattern for new processors.
 - **WASM DSP.** Heavy processing belongs in AudioWorklet processors (see
   `worklets/noise.worklet.ts`). Compile the WASM module on the main thread, post
   it to the processor through its `port`, and instantiate it there. The dev
