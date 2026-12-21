@@ -224,7 +224,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         }
         g.font = `600 11px 'Barlow Condensed', sans-serif`;
         g.fillStyle = s?.open ? COLORS.bright : COLORS.dim;
-        g.fillText(s?.open ? 'OPEN' : 'CLOSED', 6, 11);
+        g.fillText(s?.open ? 'Open' : 'Closed', 6, 11);
         break;
       }
 
@@ -240,8 +240,8 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         const mid = height / 2;
         g.font = `400 8px 'Roboto Mono', monospace`;
         g.fillStyle = '#4A535E';
-        g.fillText('IN', pad, 11);
-        g.fillText('OUT', pad, mid + 11);
+        g.fillText('In', pad, 11);
+        g.fillText('Out', pad, mid + 11);
         for (let k = 0; k < window; k++) {
           g.fillStyle = k % 16 === 0 ? COLORS.text : k % 4 === 0 ? COLORS.dim : '#3A424C';
           g.fillRect(toX(k), 16, 1, mid - 22);

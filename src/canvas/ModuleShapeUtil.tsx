@@ -250,7 +250,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
     <header title={def.description}>
       <span className="led" ref={led} />
       <span className="title">{def.label}</span>
-      {previewing && <span className="badge">SOLO</span>}
+      {previewing && <span className="badge">Solo</span>}
       <span className="readout" ref={text} />
     </header>
   );
@@ -272,21 +272,21 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
     case 'filter': return `fc ${fmt('cutoff')}`;
     case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
-    case 'delay': return `FDBK ${num(p.feedback).toFixed(2)}`;
-    case 'output': return analyser ? `pk ${formatDb(levels(analyser).peak)}` : '—';
+    case 'delay': return `Feedback ${num(p.feedback).toFixed(2)}`;
+    case 'output': return analyser ? `Peak ${formatDb(levels(analyser).peak)}` : '—';
     case 'keys': return `C${p.octave}`;
     case 'sequencer': {
       const s = engine.getStatus(nodeId);
-      return s?.playing && s.step !== undefined ? `STEP ${s.step + 1}/16` : 'WAITING';
+      return s?.playing && s.step !== undefined ? `Step ${s.step + 1}/16` : 'Waiting';
     }
     case 'arranger': {
       const s = engine.getStatus(nodeId);
-      if (!s?.playing || s.step === undefined) return 'WAITING FOR CLOCK';
+      if (!s?.playing || s.step === undefined) return 'Waiting for clock';
       const mask = s.values?.lanes ?? 0;
       const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
-      return `STEP ${s.step + 1} → ${lanes || 'REST'}`;
+      return `Step ${s.step + 1} → ${lanes || 'rest'}`;
     }
-    case 'valve': return engine.getStatus(nodeId)?.values?.open ? 'OPEN' : 'CLOSED';
+    case 'valve': return engine.getStatus(nodeId)?.values?.open ? 'Open' : 'Closed';
     case 'rate': {
       const mult = Math.round(num(p.mult));
       const div = Math.round(num(p.div));
@@ -297,7 +297,7 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     }
     case 'clock': {
       const s = engine.getStatus(nodeId);
-      return s?.playing ? fmt('tempo') : 'STOPPED';
+      return s?.playing ? fmt('tempo') : 'Stopped';
     }
   }
   return '';
@@ -326,10 +326,10 @@ function RowControl({
   const { port, param, depth } = row;
   const paramsRef = useRef(params);
   paramsRef.current = params;
-  const label = (param && port?.param ? param.label : row.label).toUpperCase();
+  const label = param && port?.param ? param.label : row.label;
 
   if (port && port.kind !== 'audio' && !param)
-    return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} text={port.kind === 'note' ? 'NOTES' : 'TRIG'} />;
+    return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} text={port.kind === 'note' ? 'Notes' : 'Trig'} />;
 
   let live: (() => LiveState | null) | undefined;
   if (connection && port) {

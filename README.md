@@ -84,6 +84,8 @@ passed to `<Tldraw licenseKey=…>`.
   patchable, a sequencer step can hold a chord, an arranger step any set of
   sequences (including none).
 - **Grey until it matters.** Colour only for selection and problems.
+- **Sentence case everywhere.** No all-caps labels, buttons or readouts;
+  acronyms (LFO, CV, ADSR) and note names keep their capitals.
 
 ## Architecture
 

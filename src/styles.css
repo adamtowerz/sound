@@ -90,8 +90,7 @@ body,
 
 .tlui-menu .tlui-button__label {
   font: 600 12px var(--label-font);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .tlui-menu .tlui-kbd {
@@ -131,8 +130,7 @@ body,
 .palette h3 {
   margin: 10px 0 4px;
   font: 600 10px var(--label-font);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--dim);
 }
 
@@ -147,8 +145,7 @@ body,
   padding: 5px 8px;
   text-align: left;
   font: 600 12px var(--label-font);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--text);
   background: var(--node);
   border: 1px solid var(--line);
@@ -206,8 +203,7 @@ body,
 
 .module > header .title {
   font: 600 13px var(--label-font);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--bright);
 }
 
@@ -225,7 +221,7 @@ body,
 .badge {
   padding: 0 5px;
   font: 500 9px var(--mono-font);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.02em;
   color: var(--bright);
   border: 1px solid #4a535e;
   border-radius: 2px;
@@ -268,7 +264,7 @@ body,
 
 .knob-label {
   font: 600 9px var(--label-font);
-  letter-spacing: 0.08em;
+  letter-spacing: 0.02em;
   color: var(--dim);
   line-height: 11px;
 }
@@ -374,8 +370,7 @@ body,
   position: absolute;
   padding: 0 2px;
   font: 600 9px var(--label-font);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   color: var(--dim);
   background: rgb(20 23 27 / 0.85);
@@ -492,8 +487,7 @@ body,
 .start-button {
   padding: 12px 28px;
   font: 600 15px var(--label-font);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--canvas);
   background: var(--bright);
   border: none;
@@ -510,8 +504,7 @@ body,
   margin: 8px;
   padding: 5px 12px;
   font: 500 11px var(--mono-font);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0.02em;
   color: var(--dim);
   background: var(--panel);
   border: 1px solid var(--line);
@@ -538,7 +531,6 @@ body,
   padding: 0 12px;
   font: 600 11px var(--label-font);
   letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--text);
   background: var(--node);
   border: 1px solid var(--line);

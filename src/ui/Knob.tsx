@@ -222,17 +222,20 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
 }
 
 const ABBREVIATIONS: Record<string, string> = {
-  sine: 'SIN',
-  triangle: 'TRI',
-  sawtooth: 'SAW',
-  square: 'SQR',
+  sine: 'Sin',
+  triangle: 'Tri',
+  sawtooth: 'Saw',
+  square: 'Sqr',
   lowpass: 'LP',
   highpass: 'HP',
   bandpass: 'BP',
-  notch: 'NOTCH',
+  notch: 'Notch',
 };
 
 export function formatParam(param: ControlParam, value: ParamValue): string {
-  if (param.type === 'enum') return ABBREVIATIONS[String(value)] ?? String(value).toUpperCase();
+  if (param.type === 'enum') {
+    const v = String(value);
+    return ABBREVIATIONS[v] ?? v.charAt(0).toUpperCase() + v.slice(1);
+  }
   return formatValue(param, Number(value));
 }
