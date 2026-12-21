@@ -36,3 +36,8 @@ export function defaultParams(def: ModuleDefinition): ParamValues {
 export function withDefaults(def: ModuleDefinition, params: ParamValues | undefined): ParamValues {
   return { ...defaultParams(def), ...params };
 }
+
+/** Parameters shown as generic controls (sliders, option buttons). */
+export function controlParams(def: ModuleDefinition) {
+  return def.params.filter((p) => p.type !== 'data');
+}

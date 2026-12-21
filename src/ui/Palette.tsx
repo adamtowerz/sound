@@ -3,7 +3,7 @@ import { createShapeId, useEditor, type Editor, type TLPointerEventInfo, type TL
 import { MODULES } from '../audio/modules';
 import type { ModuleCategory } from '../audio/types';
 import { defaultParams } from '../audio/util';
-import { getModuleLayout, MODULE_WIDTH } from '../canvas/layout';
+import { getModuleLayout } from '../canvas/layout';
 
 const GROUPS: { category: ModuleCategory; label: string }[] = [
   { category: 'source', label: 'Sources' },
@@ -43,7 +43,7 @@ function createModule(editor: Editor, id: TLShapeId, type: string, center: VecLi
   editor.createShape({
     id,
     type: 'module',
-    x: center.x - MODULE_WIDTH / 2,
+    x: center.x - getModuleLayout(type).width / 2,
     y: center.y - getModuleLayout(type).height / 2,
     props: { moduleType: type, params: defaultParams(def) },
   });

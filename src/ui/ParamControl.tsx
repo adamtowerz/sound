@@ -2,7 +2,7 @@ import type { ParamSpec, ParamValue } from '../audio/types';
 import { formatValue, fromUnit, toUnit } from './format';
 
 interface Props {
-  spec: ParamSpec;
+  spec: Exclude<ParamSpec, { type: 'data' }>;
   value: ParamValue;
   onChange(value: ParamValue): void;
 }

@@ -5,7 +5,7 @@
  */
 import { diffGraph, EMPTY_GRAPH, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
-import type { ModuleInstance, NoteEvent } from './types';
+import type { ModuleInstance, ModuleStatus, NoteEvent } from './types';
 import { withDefaults } from './util';
 import { WORKLET_URLS } from './worklets';
 
@@ -143,6 +143,14 @@ export class AudioEngine {
       out.connect(live.analyser);
     }
     return live.analyser;
+  }
+
+  command(nodeId: string, name: string) {
+    this.modules.get(nodeId)?.instance.command?.(name);
+  }
+
+  getStatus(nodeId: string): ModuleStatus | undefined {
+    return this.modules.get(nodeId)?.instance.getStatus?.();
   }
 
   private apply() {

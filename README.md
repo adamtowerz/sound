@@ -34,6 +34,9 @@ passed to `<Tldraw licenseKey=…>`.
   (`src/canvas/restrictTldraw.ts`). Double-click a slider's row to reset it.
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
+- **Sequence** a melody with the Sequencer: click or drag on its grid to place
+  notes (one per step, over an octave), click a note again to remove it, and
+  press Play. Tempo, gate length and octave are adjustable while it plays.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Architecture
@@ -92,10 +95,12 @@ before the speakers. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 
-- **Sequencers / clock.** Add a transport (tempo, play/stop) to the engine
-  and a lookahead scheduler (e.g. a ~25 ms timer scheduling ~100 ms ahead).
-  Sequencer modules then emit `NoteEvent`s with future `time`s through the same
-  note ports the Keys module uses. Modules already schedule at `event.time`.
+- **Sequencing.** The Sequencer (`audio/modules/sequencer.ts`) uses a lookahead
+  scheduler: a 25 ms timer emits every note due in the next 120 ms with its
+  exact AudioContext time, through the same note ports Keys uses. Next steps: a
+  shared transport/clock so several sequencers stay in sync, running the timer
+  in a Worker (browsers throttle main-thread timers in background tabs, which
+  would cause gaps), and longer patterns, velocity and ties.
 - **Polyphony.** Today a patch is monophonic. The likely route is to let a
   sub-patch (an "instrument") be instantiated once per voice, with a voice
   allocator distributing notes, so a user-built synth can be reused by

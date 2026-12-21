@@ -14,11 +14,13 @@ import type { PointerEvent } from 'react';
 import { engine } from '../audio/engine';
 import { getModule } from '../audio/modules';
 import type { ParamValue, ParamValues } from '../audio/types';
+import { controlParams } from '../audio/util';
 import { Keyboard } from '../ui/Keyboard';
 import { ParamControl } from '../ui/ParamControl';
+import { SequencerGrid } from '../ui/SequencerGrid';
 import { Scope } from '../ui/Scope';
 import { useEngineStatus, usePreviewing } from '../ui/useEngine';
-import { getModuleLayout, MODULE_WIDTH, PORT_RADIUS } from './layout';
+import { getModuleLayout, PORT_RADIUS } from './layout';
 import { Port } from './Port';
 
 declare module 'tldraw' {
@@ -76,7 +78,7 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
         }),
     );
     return new Group2d({
-      children: [new Rectangle2d({ width: MODULE_WIDTH, height: layout.height, isFilled: true }), ...ports],
+      children: [new Rectangle2d({ width: layout.width, height: layout.height, isFilled: true }), ...ports],
     });
   }
 
@@ -86,7 +88,8 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
 
   getIndicatorPath(shape: ModuleShape) {
     const path = new Path2D();
-    path.roundRect(0, 0, MODULE_WIDTH, getModuleLayout(shape.props.moduleType).height, 10);
+    const { width, height } = getModuleLayout(shape.props.moduleType);
+    path.roundRect(0, 0, width, height, 10);
     return path;
   }
 }
@@ -101,14 +104,19 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
 
   if (!def) {
     return (
-      <HTMLContainer className="module unknown" style={{ width: MODULE_WIDTH, height: layout.height }}>
+      <HTMLContainer className="module unknown" style={{ width: layout.width, height: layout.height }}>
         Unknown module “{shape.props.moduleType}”
       </HTMLContainer>
     );
   }
 
-  const setParam = (id: string, value: ParamValue) =>
-    editor.updateShape({ id: shape.id, type: 'module', props: { params: { ...shape.props.params, [id]: value } } });
+  // Read the latest params rather than this render's, so rapid edits (e.g.
+  // painting sequencer steps) don't overwrite each other.
+  const setParam = (id: string, value: ParamValue) => {
+    const current = editor.getShape(shape.id);
+    if (!current || !editor.isShapeOfType(current, 'module')) return;
+    editor.updateShape({ id: shape.id, type: 'module', props: { params: { ...current.props.params, [id]: value } } });
+  };
 
   // Controls handle their own pointer input instead of starting a canvas drag,
   // but still select the module, like clicking anywhere else on it. Selecting
@@ -128,11 +136,12 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   };
 
   const rows = Math.max(def.inputs.length, def.outputs.length);
+  const params = controlParams(def);
 
   return (
     <HTMLContainer
       className={`module cat-${def.category} ${selected ? 'selected' : ''}`}
-      style={{ width: MODULE_WIDTH, height: layout.height }}
+      style={{ width: layout.width, height: layout.height }}
     >
       <header title={def.description}>
         <span>{def.label}</span>
@@ -148,14 +157,24 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
           ))}
         </div>
       )}
-      {layout.hasKeyboard && (
+      {layout.body === 'keyboard' && (
         <div className="interactive" {...controlProps}>
           <Keyboard nodeId={shape.id} octave={Number(shape.props.params.octave)} listen={selected} />
         </div>
       )}
-      {def.params.length > 0 && (
+      {layout.body === 'sequencer' && (
+        <div className="interactive" {...controlProps}>
+          <SequencerGrid
+            nodeId={shape.id}
+            pattern={String(shape.props.params.pattern ?? '')}
+            octave={Number(shape.props.params.octave)}
+            onChange={(pattern) => setParam('pattern', pattern)}
+          />
+        </div>
+      )}
+      {params.length > 0 && (
         <div className="params interactive" {...controlProps}>
-          {def.params.map((spec) => (
+          {params.map((spec) => (
             <ParamControl
               key={spec.id}
               spec={spec}

@@ -350,3 +350,85 @@ body,
 .audio-toggle.on {
   color: var(--audio);
 }
+
+/* Sequencer. Heights must match the SEQUENCER_* constants in src/canvas/layout.ts. */
+.sequencer {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  user-select: none;
+}
+
+.sequencer-transport {
+  display: flex;
+  gap: 6px;
+  height: 30px;
+  padding-bottom: 6px;
+}
+
+.transport-button {
+  padding: 0 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.transport-button.playing {
+  color: var(--bg);
+  background: var(--note);
+  border-color: var(--note);
+}
+
+.transport-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sequencer-grid {
+  display: flex;
+  flex-direction: column;
+  touch-action: none;
+}
+
+.sequencer-row {
+  display: grid;
+  grid-template-columns: 24px repeat(16, 1fr);
+  height: 12px;
+}
+
+.sequencer-note {
+  font-size: 8px;
+  line-height: 12px;
+  color: var(--muted);
+}
+
+.sequencer-cell {
+  margin: 0 1px 1px 0;
+  background: #20242d;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.sequencer-row.black .sequencer-cell {
+  background: #191c23;
+}
+
+.sequencer-cell.beat {
+  margin-left: 2px;
+}
+
+.sequencer-cell.playhead {
+  background: #2f3542;
+}
+
+.sequencer-cell.on {
+  background: var(--note);
+}
+
+.sequencer-cell.on.playhead {
+  background: #fde68a;
+}

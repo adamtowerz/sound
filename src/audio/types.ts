@@ -40,7 +40,17 @@ export interface EnumParamSpec {
   default: string;
 }
 
-export type ParamSpec = NumberParamSpec | EnumParamSpec;
+/**
+ * Structured state saved with the module but edited by its own UI rather than
+ * a generic control, e.g. a sequencer's pattern. Encoded as a string.
+ */
+export interface DataParamSpec {
+  id: string;
+  type: 'data';
+  default: string;
+}
+
+export type ParamSpec = NumberParamSpec | EnumParamSpec | DataParamSpec;
 export type ParamValue = number | string;
 export type ParamValues = Record<string, ParamValue>;
 
@@ -58,7 +68,16 @@ export interface ModuleInstance {
   setParam(id: string, value: ParamValue): void;
   /** Receives events arriving on `note` inputs. */
   onEvent?(port: string, event: NoteEvent): void;
+  /** Transient commands from the UI that aren't saved, e.g. play/stop. */
+  command?(name: string): void;
+  /** Live state for the UI to display, e.g. the current step. */
+  getStatus?(): ModuleStatus;
   dispose(): void;
+}
+
+export interface ModuleStatus {
+  playing?: boolean;
+  step?: number;
 }
 
 export interface ModuleContext {
