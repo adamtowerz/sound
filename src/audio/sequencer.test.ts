@@ -100,33 +100,38 @@ describe('arranger', () => {
       return [...ports].join('') || '-';
     }).join(' ');
 
-  it('routes every clock tick to the chosen lane, a bar per step, holding on empty steps and looping at the last choice', () => {
-    const arr = make(arranger, ctx, { sequence: '0,,1,3', div: '16' });
+  it('routes each bar’s ticks to every lane in its step: one, several, or none', () => {
+    const arr = make(arranger, ctx, { sequence: '0,0+1,,3', length: 4, div: '16' });
     for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
-    expect(lanesPerBar(arr.out, 6)).toBe('a a b d a a');
-    expect(arr.out).toHaveLength(16 * 6);
+    expect(lanesPerBar(arr.out, 6)).toBe('a ab - d a ab');
     expect(arr.out.every((o) => o.event.type === 'trigger')).toBe(true);
   });
 
-  it('sends nothing until a step chooses a lane, and forgets the lane on reset', () => {
-    const arr = make(arranger, ctx, { sequence: ',1', div: '4' });
-    for (let i = 0; i < 8; i++) tick(arr.instance, i * 0.1);
-    expect(arr.out.map((o) => o.port)).toEqual(['b', 'b', 'b', 'b']);
-    tick(arr.instance, 1, 'reset');
-    tick(arr.instance, 1.1);
-    expect(arr.out).toHaveLength(4);
+  it('loops at LENGTH, so trailing silent bars are part of the song', () => {
+    const arr = make(arranger, ctx, { sequence: '0', length: 3, div: '16' });
+    for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
+    expect(lanesPerBar(arr.out, 6)).toBe('a - - a - -');
   });
 
-  it('drives sequencers patched to its lanes one at a time', () => {
+  it('stops routing on reset until the next bar starts', () => {
+    const arr = make(arranger, ctx, { sequence: '1,1', length: 2, div: '4' });
+    for (let i = 0; i < 3; i++) tick(arr.instance, i * 0.1);
+    tick(arr.instance, 0.3, 'reset');
+    tick(arr.instance, 0.4);
+    expect(arr.out.map((o) => o.port)).toEqual(['b', 'b', 'b', 'b']);
+    expect(arr.out[3].event.time).toBeCloseTo(0.4); // the reset made 0.4 a new bar 1
+  });
+
+  it('drives sequencers patched to its lanes, one at a time or together', () => {
     const seqA = make(sequencer, ctx, { pattern: '0' });
     const seqB = make(sequencer, ctx, { pattern: '7' });
     const arr = arranger.create(
       { ctx: ctx as AudioContext, destination: null!, emit: (port, event) => (port === 'a' ? seqA : seqB).instance.onEvent!('clock', event) },
-      { ...defaultParams(arranger), sequence: '0,1', div: '16' },
+      { ...defaultParams(arranger), sequence: '0,0+1', length: 2, div: '16' },
     );
     for (let i = 0; i < 16 * 4; i++) tick(arr, i * 0.1);
-    // A plays bars 1 and 3, B bars 2 and 4; each starts its pattern from the top.
-    expect(ons(seqA.notes()).map((e) => Math.round(e.time * 10))).toEqual([0, 32]);
+    // A plays every bar; B joins it on bars 2 and 4, starting its own pattern from the top.
+    expect(ons(seqA.notes()).map((e) => Math.round(e.time * 10))).toEqual([0, 16, 32, 48]);
     expect(ons(seqB.notes()).map((e) => Math.round(e.time * 10))).toEqual([16, 48]);
   });
 });

@@ -181,7 +181,12 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
           </div>
         ) : band.kind === 'arranger' ? (
           <div className="interactive band-ui" {...controlProps}>
-            <ArrangerGrid nodeId={shape.id} sequence={String(params.sequence ?? '')} onChange={(v) => setParam('sequence', v)} />
+            <ArrangerGrid
+              nodeId={shape.id}
+              sequence={String(params.sequence ?? '')}
+              length={Math.round(num(params.length ?? 16))}
+              onChange={(v) => setParam('sequence', v)}
+            />
           </div>
         ) : band.kind === 'clock' ? (
           <div className="interactive band-ui" {...controlProps}>
@@ -276,8 +281,9 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'arranger': {
       const s = engine.getStatus(nodeId);
       if (!s?.playing || s.step === undefined) return 'WAITING FOR CLOCK';
-      const lane = s.values?.lane;
-      return `BAR ${s.step + 1} → ${lane === undefined ? '—' : 'ABCD'[lane]}`;
+      const mask = s.values?.lanes ?? 0;
+      const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
+      return `BAR ${s.step + 1} → ${lanes || 'REST'}`;
     }
     case 'clock': {
       const s = engine.getStatus(nodeId);

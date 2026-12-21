@@ -567,6 +567,10 @@ body,
   text-align: center;
 }
 
+.arranger-bars span.outside {
+  opacity: 0.35;
+}
+
 .arranger-bars span.playhead {
   color: var(--bright);
 }
@@ -588,10 +592,6 @@ body,
 
 .arranger-row.live .arranger-name {
   color: var(--bright);
-}
-
-.arranger-cell.held {
-  background: #2c323a;
 }
 
 .arranger-cell.outside {

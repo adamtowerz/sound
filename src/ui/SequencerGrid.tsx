@@ -92,15 +92,15 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
   );
 }
 
-/** Polls the engine each frame for whether a stepper is running, which step is sounding, and (for an Arranger) which lane. */
+/** Polls the engine each frame for whether a stepper is running, which step is sounding, and (for an Arranger) which lanes, as a bit mask. */
 export function usePlayhead(nodeId: string) {
-  const [state, setState] = useState<{ playing: boolean; step?: number; lane?: number }>({ playing: false });
+  const [state, setState] = useState<{ playing: boolean; step?: number; lanes?: number }>({ playing: false });
   useEffect(() => {
     let frame = 0;
     const poll = () => {
       const s = engine.getStatus(nodeId);
-      const next = { playing: !!s?.playing, step: s?.step, lane: s?.values?.lane };
-      setState((prev) => (prev.playing === next.playing && prev.step === next.step && prev.lane === next.lane ? prev : next));
+      const next = { playing: !!s?.playing, step: s?.step, lanes: s?.values?.lanes };
+      setState((prev) => (prev.playing === next.playing && prev.step === next.step && prev.lanes === next.lanes ? prev : next));
       frame = requestAnimationFrame(poll);
     };
     poll();

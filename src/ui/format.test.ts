@@ -28,4 +28,10 @@ describe('formatValue', () => {
     expect(formatValue(freq, 220)).toBe('220 Hz');
     expect(formatValue({ ...lin, unit: 's' }, 0.25)).toBe('250 ms');
   });
+
+  it('keeps integer parameters whole', () => {
+    const steps: NumberParamSpec = { id: 'n', label: 'N', type: 'number', min: 1, max: 16, default: 8, integer: true };
+    expect(fromUnit(steps, 0.52)).toBe(9);
+    expect(formatValue(steps, 8.4)).toBe('8');
+  });
 });

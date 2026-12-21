@@ -7,26 +7,28 @@ import { DIVISIONS } from './sequencer';
 export const LANES = ['A', 'B', 'C', 'D'] as const;
 
 /**
- * Decides what plays, in front of the sequencers: a clock router. It passes
- * the ticks arriving on CLK to one of its outputs, A–D, at a time. Each of its
- * 16 steps (a bar each, at the default ÷16) picks a lane, or holds the last
- * one. Patch each output into a different Sequencer's CLK and only the chosen
- * sequencer advances; the others wait where they are. A song is then a row of
- * choices, and each sequencer stays one pattern.
+ * Decides what plays, in front of the sequencers: a clock router. Each of its
+ * steps (a bar each, at the default ÷16) is a set of lanes, A–D: one, several
+ * at once (a chord of sequences), or none (silence). The clock ticks arriving
+ * on CLK go to every output in the current step's set. Patch each output into
+ * a different Sequencer's CLK and only the chosen sequencers advance; the
+ * others wait where they are. LENGTH sets where the song loops.
  */
 export const arranger: ModuleDefinition = {
   type: 'arranger',
   label: 'Arranger',
   category: 'control',
-  description: 'Routes clock ticks to one of its outputs (A–D) at a time, so only the sequencer patched there plays. Each step picks a lane for a bar.',
+  description:
+    'Routes clock ticks to its outputs (A–D): each step picks any set of lanes for a bar, so the sequencers patched there play. Several lanes play together; none is silence.',
   inputs: [
     { id: 'clock', label: 'Clk', kind: 'trigger' },
     { id: 'reset', label: 'Reset', kind: 'trigger' },
   ],
   outputs: LANES.map((lane) => ({ id: lane.toLowerCase(), label: lane, kind: 'trigger' as const })),
   params: [
-    // Same format as a sequencer pattern: at most one lane (row) per step.
-    { id: 'sequence', type: 'data', default: '0,,1,,0,,1,1' },
+    // Same format as a sequencer pattern: each step holds any set of lanes (rows).
+    { id: 'sequence', type: 'data', default: '0,0,1,1,0,0,1,0+1' },
+    { id: 'length', label: 'Length', type: 'number', min: 1, max: STEPS, default: 8, integer: true },
     { id: 'div', label: 'Div', type: 'enum', options: DIVISIONS, default: '16' },
   ],
   create({ ctx, emit }, initial) {
@@ -34,11 +36,9 @@ export const arranger: ModuleDefinition = {
     let sequence = parsePattern(String(p.sequence));
     let ticks = 0;
     let lastTick: number | null = null;
-    /** The lane ticks go to; none until a step chooses one. */
-    let lane: number | undefined;
-    /** Steps up to the last one with a choice; the song loops there. */
-    const length = () => Math.max(1, ...sequence.map((s, i) => (s.length ? i + 1 : 0)));
-    const played: { step: number; lane?: number; time: number }[] = [];
+    /** The lanes ticks go to now. */
+    let lanes: number[] = [];
+    const played: { step: number; lanes: number[]; time: number }[] = [];
     const running = () => lastTick !== null && ctx.currentTime - lastTick < 1;
 
     return {
@@ -52,7 +52,7 @@ export const arranger: ModuleDefinition = {
         if (event.type !== 'trigger') return;
         if (port === 'reset') {
           ticks = 0;
-          lane = undefined;
+          lanes = [];
           return;
         }
         if (port !== 'clock') return;
@@ -60,18 +60,20 @@ export const arranger: ModuleDefinition = {
         const div = num(p.div) || 1;
         const tick = ticks++;
         if (tick % div === 0) {
-          const step = (tick / div) % Math.min(STEPS, length());
-          const choice = sequence[step][0];
-          if (choice !== undefined && choice < LANES.length) lane = choice;
-          played.push({ step, lane, time: event.time });
+          const length = Math.min(STEPS, Math.max(1, Math.round(num(p.length))));
+          const step = (tick / div) % length;
+          lanes = sequence[step].filter((l) => l < LANES.length);
+          played.push({ step, lanes, time: event.time });
           if (played.length > 8) played.shift();
         }
-        if (lane !== undefined) emit(LANES[lane].toLowerCase(), event);
+        for (const lane of lanes) emit(LANES[lane].toLowerCase(), event);
       },
       getStatus() {
         const now = ctx.currentTime;
         const current = running() ? played.findLast((s) => s.time <= now) : undefined;
-        return { playing: running(), step: current?.step, values: current?.lane === undefined ? undefined : { lane: current.lane } };
+        // Status values are numbers, so the playing lanes travel as a bit mask.
+        const mask = current?.lanes.reduce((m, l) => m | (1 << l), 0);
+        return { playing: running(), step: current?.step, values: mask === undefined ? undefined : { lanes: mask } };
       },
       dispose() {},
     };

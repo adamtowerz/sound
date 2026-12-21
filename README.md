@@ -54,11 +54,22 @@ passed to `<Tldraw licenseKey=…>`.
   comes round. The Oscillator is paraphonic, so chords sound through one
   patch: up to 6 voices, sharing the filter, envelope and amp after it.
 - **Arrange** a song with several Sequencers and an Arranger in front of
-  them. The Arranger routes the Clock's ticks to one of its outputs, A–D, at
-  a time: each step (a bar, at ÷16) picks a lane or holds the last, looping
-  after its last choice. Patch each output into a different Sequencer's CLK
-  and only the chosen one plays; the rest wait where they are.
+  them. The Arranger routes the Clock's ticks to its outputs, A–D: each step
+  (a bar, at ÷16) is any set of lanes, so one sequence, several at once (a
+  chord of sequences) or none (silence). Click cells to toggle lanes, drag to
+  paint across bars; LENGTH sets where the song loops. Patch each output into
+  a different Sequencer's CLK and only the chosen ones play; the rest wait
+  where they are.
 - The document is saved in the browser (IndexedDB) automatically.
+
+## Design rules
+
+- **One job per module.** A module that does two things is two modules.
+- **Maximally expressive.** Every control should allow everything its model
+  can mean, even uses nobody has asked for yet: every number parameter is
+  patchable, a sequencer step can hold a chord, an arranger step any set of
+  sequences (including none).
+- **Grey until it matters.** Colour only for selection and problems.
 
 ## Architecture
 

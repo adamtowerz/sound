@@ -1,41 +1,48 @@
-import { formatPattern, parsePattern, STEPS } from '../audio/pattern';
+import { useEffect, useRef } from 'react';
 import { LANES } from '../audio/modules/arranger';
+import { formatPattern, parsePattern, STEPS, toggleNote } from '../audio/pattern';
 import { usePlayhead } from './SequencerGrid';
 
 interface Props {
   nodeId: string;
   sequence: string;
+  /** Steps in the song; later ones are dimmed. */
+  length: number;
   onChange(sequence: string): void;
 }
 
 /**
- * The Arranger's grid: a column per step (a bar, at ÷16), a row per lane.
- * Each row lines up with the output jack it feeds, on the right edge. A step
- * picks at most one lane; an empty step keeps the last one (shaded). The song
- * loops after its last choice; later steps are dimmed.
+ * The Arranger's grid: a column per step (a bar, at ÷16), a row per lane,
+ * each row lined up with the output jack it feeds on the right edge. A step
+ * holds any set of lanes: click a cell to add or remove a lane; several in a
+ * column play together, an empty column is silence. Drag to paint (or erase,
+ * if the drag started on a filled cell) across bars.
  */
-export function ArrangerGrid({ nodeId, sequence: text, onChange }: Props) {
+export function ArrangerGrid({ nodeId, sequence: text, length, onChange }: Props) {
   const sequence = parsePattern(text);
-  const { playing, step: playhead, lane: playingLane } = usePlayhead(nodeId);
-  const length = Math.max(1, ...sequence.map((s, i) => (s.length ? i + 1 : 0)));
+  const { playing, step: playhead, lanes: live = 0 } = usePlayhead(nodeId);
+  const paint = useRef<'draw' | 'erase' | null>(null);
 
-  const toggle = (step: number, lane: number) => {
-    const next = sequence.map((s, i) => (i === step ? (s[0] === lane ? [] : [lane]) : s));
-    onChange(formatPattern(next));
+  useEffect(() => {
+    const end = () => (paint.current = null);
+    window.addEventListener('pointerup', end);
+    return () => window.removeEventListener('pointerup', end);
+  }, []);
+
+  const setCell = (step: number, lane: number, on: boolean) => {
+    if (sequence[step].includes(lane) === on) return;
+    onChange(formatPattern(sequence.map((s, i) => (i === step ? toggleNote(s, lane) : s))));
   };
 
-  // Which lane is in force at each step, so held steps show it too.
-  let current: number | undefined;
-  const inForce = sequence.map((s) => (current = s.length ? s[0] : current));
   // Rows sit at the same heights as the outputs: centred at 1/5, 2/5 … of the band.
   const slice = 100 / (LANES.length + 1);
 
   return (
-    <div className="arranger">
+    <div className="arranger" onPointerLeave={() => (paint.current = null)}>
       <div className="arranger-bars" style={{ height: `${slice / 2}%` }}>
         <span />
         {Array.from({ length: STEPS }, (_, step) => (
-          <span key={step} className={step === playhead && playing ? 'playhead' : ''}>
+          <span key={step} className={[step === playhead && playing && 'playhead', step >= length && 'outside'].filter(Boolean).join(' ')}>
             {step + 1}
           </span>
         ))}
@@ -43,7 +50,7 @@ export function ArrangerGrid({ nodeId, sequence: text, onChange }: Props) {
       {LANES.map((name, lane) => (
         <div
           key={name}
-          className={`arranger-row ${playing && playingLane === lane ? 'live' : ''}`}
+          className={`arranger-row ${playing && live & (1 << lane) ? 'live' : ''}`}
           style={{ top: `calc(${(lane + 0.5) * slice}% + 3px)`, height: `calc(${slice}% - 6px)` }}
         >
           <span className="arranger-name">{name}</span>
@@ -52,8 +59,7 @@ export function ArrangerGrid({ nodeId, sequence: text, onChange }: Props) {
               key={step}
               className={[
                 'arranger-cell',
-                s[0] === lane && 'on',
-                s[0] !== lane && inForce[step] === lane && step < length && 'held',
+                s.includes(lane) && 'on',
                 step >= length && 'outside',
                 step === playhead && playing && 'playhead',
                 step % 4 === 0 && 'beat',
@@ -62,8 +68,12 @@ export function ArrangerGrid({ nodeId, sequence: text, onChange }: Props) {
                 .join(' ')}
               title={`Bar ${step + 1}: lane ${name}`}
               onPointerDown={(e) => {
-                if (e.button === 0) toggle(step, lane);
+                if (e.button !== 0) return;
+                const erasing = s.includes(lane);
+                paint.current = erasing ? 'erase' : 'draw';
+                setCell(step, lane, !erasing);
               }}
+              onPointerEnter={() => paint.current && setCell(step, lane, paint.current === 'draw')}
             />
           ))}
         </div>

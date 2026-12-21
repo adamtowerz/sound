@@ -45,6 +45,8 @@ export interface NumberParamSpec {
   /** `log` for perceptual quantities such as frequency and time. */
   scale?: 'linear' | 'log';
   unit?: string;
+  /** Whole numbers only, e.g. a count of steps. */
+  integer?: boolean;
 }
 
 export interface EnumParamSpec {
