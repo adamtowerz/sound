@@ -1,7 +1,7 @@
 # Sound
 
 A modular music workstation in the browser. You build instruments on an
-infinite canvas by wiring modules together (oscillators, filters, envelopes and
+infinite [tldraw](https://tldraw.dev) canvas by wiring modules together (oscillators, filters, envelopes and
 so on); whatever reaches the **Output** module plays. Selecting a single module
 solos it, so you hear exactly what that point in the patch produces.
 
@@ -12,21 +12,29 @@ npm test           # unit tests (vitest)
 npm run build      # typecheck + production build
 ```
 
-In development the engine and patch store are on `window.sound` for poking at
-from the console.
+In development the audio engine is on `window.sound.engine` and the tldraw
+editor on `window.editor`, for poking at from the console.
+
+tldraw runs unlicensed in development (with a small "Get a license"
+notice). Production deployments need a [tldraw license key](https://tldraw.dev/pricing),
+passed to `<Tldraw licenseKey=…>`.
 
 ## Using it
 
 - **Add modules** from the palette: click to drop one at the centre of the view,
   or drag it onto the canvas.
-- **Wire** by dragging from an output (right) to an input (left). Teal ports
-  carry audio; amber square ports carry note events. Only matching kinds connect.
-  Inputs marked `∿` modulate a parameter (e.g. an LFO into a filter's cutoff).
-- **Delete** the selection with Backspace/Delete. Double-click a slider's row
-  to reset it.
+- **Wire** by dragging from a port to a port of the opposite direction (outputs
+  on the right, inputs on the left). Teal ports carry audio; amber square ports
+  carry note events. Only matching kinds connect. Drag a wire's end to move it,
+  or off a port to remove it. Inputs marked `∿` modulate a parameter (e.g. an
+  LFO into a filter's cutoff).
+- **Navigate** with two-finger scroll to pan and pinch to zoom.
+- Everything tldraw offers works alongside: undo/redo, copy/paste, multi-select,
+  and annotating with notes, text and drawings. Double-click a slider's row to
+  reset it.
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
-- The patch is saved to localStorage automatically.
+- The document is saved in the browser (IndexedDB) automatically.
 
 ## Architecture
 
@@ -38,17 +46,32 @@ src/
     worklets/       AudioWorklet processors (audio-thread DSP)
     graph.ts        Pure patch diffing and connection rules (unit tested)
     engine.ts       AudioContext owner; applies graph diffs, routes notes, preview bus
-  store/            Zustand patch store (React Flow nodes/edges), persisted
-    bindEngine.ts   Feeds store changes and selection into the engine
-  ui/               React Flow canvas, generic module node, palette, controls
+  canvas/           tldraw integration
+    ModuleShapeUtil A `module` shape: renders any module from its definition
+    WireShapeUtil   A `wire` shape: bezier between two ports, draggable ends
+    WireBindingUtil Binds each wire end to a port on a module
+    PointingPort    Select-tool state for dragging a new wire out of a port
+    layout.ts       Fixed module layout, so port positions are computable
+    syncEngine.ts   Feeds the document and selection into the engine
+  ui/               Palette, parameter controls, keyboard, scope
 ```
 
-**The UI never touches Web Audio.** The store holds the patch as React Flow
-nodes and edges. On every change, `bindEngine` reduces it to an `AudioGraph`
-(module ids, types, params and port-to-port connections) and hands it to the
-engine, which diffs it against what it has built and applies only the
-difference: create/dispose modules, set changed params, connect/disconnect
-edges. Dragging nodes around costs nothing audio-wise.
+**The document is the patch.** Modules are tldraw shapes whose props hold the
+module type and parameter values; wires are shapes whose two ends are tldraw
+*bindings* to ports on modules. That gives undo, copy/paste and persistence for
+free. The port/wire machinery is adapted from tldraw's
+[workflow starter kit](https://github.com/tldraw/tldraw/tree/main/templates/workflow) (MIT).
+
+**The UI never touches Web Audio.** `syncEngine` reacts to the tldraw store,
+reduces the page to an `AudioGraph` (module ids, types, params and
+port-to-port connections) and hands it to the engine, which diffs it against
+what it has built and applies only the difference: create/dispose modules, set
+changed params, connect/disconnect edges. Dragging modules around costs
+nothing audio-wise.
+
+**Module layout is computed, not measured.** tldraw needs a shape's geometry
+synchronously, so module sections have fixed heights (`canvas/layout.ts`,
+mirrored in `styles.css`) and port positions follow from the definition.
 
 **Modules are data-driven.** A `ModuleDefinition` declares its ports and
 parameters and has a `create()` returning a `ModuleInstance` (its input/output
@@ -65,7 +88,7 @@ AudioContext time; the engine routes them along note edges to each target's
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto
 the preview bus and the main bus is ducked. Both buses pass through a limiter
-before the speakers.
+before the speakers. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 

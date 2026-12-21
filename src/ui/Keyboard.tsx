@@ -45,22 +45,27 @@ export function Keyboard({ nodeId, octave, listen }: Props) {
   useEffect(() => {
     if (!listen) return;
     const isTyping = (e: KeyboardEvent) => e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]');
+    // Listening in the capture phase lets us swallow the keys before tldraw
+    // sees them, since most of them are also tool shortcuts.
     const down = (e: KeyboardEvent) => {
       const offset = KEY_MAP[e.key.toLowerCase()];
-      if (offset === undefined || e.repeat || e.metaKey || e.ctrlKey || isTyping(e)) return;
-      noteOn(base + offset);
+      if (offset === undefined || e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
+      e.stopPropagation();
+      if (!e.repeat) noteOn(base + offset);
     };
     const up = (e: KeyboardEvent) => {
       const offset = KEY_MAP[e.key.toLowerCase()];
-      if (offset !== undefined) noteOff(base + offset);
+      if (offset === undefined) return;
+      if (!isTyping(e)) e.stopPropagation();
+      noteOff(base + offset);
     };
     const blur = () => [...heldRef.current].forEach(noteOff);
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
+    window.addEventListener('keydown', down, true);
+    window.addEventListener('keyup', up, true);
     window.addEventListener('blur', blur);
     return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
+      window.removeEventListener('keydown', down, true);
+      window.removeEventListener('keyup', up, true);
       window.removeEventListener('blur', blur);
       blur();
     };
@@ -70,7 +75,7 @@ export function Keyboard({ nodeId, octave, listen }: Props) {
   const whiteWidth = 100 / whites.length;
 
   return (
-    <div className="keyboard nodrag" onPointerLeave={() => [...heldRef.current].forEach(noteOff)}>
+    <div className="keyboard" onPointerLeave={() => [...heldRef.current].forEach(noteOff)}>
       {Array.from({ length: SPAN + 1 }, (_, i) => {
         const note = base + i;
         const black = BLACK.has(i % 12);

@@ -14,6 +14,8 @@ export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'erro
 interface LiveModule {
   node: GraphNode;
   instance: ModuleInstance;
+  /** Taps the module's first audio output for scopes; created on demand. */
+  analyser?: AnalyserNode;
 }
 
 interface Route {
@@ -34,8 +36,7 @@ export class AudioEngine {
   /** Mutes the main mix while a node is being previewed. */
   private masterDuck!: GainNode;
   private previewBus!: GainNode;
-  masterAnalyser: AnalyserNode | null = null;
-  previewAnalyser: AnalyserNode | null = null;
+  private masterAnalyser: AnalyserNode | null = null;
 
   private previewId: string | null = null;
   private previewTap: AudioNode | null = null;
@@ -80,11 +81,9 @@ export class AudioEngine {
       // A brick-wall-ish limiter protects ears and speakers from runaway patches.
       const limiter = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
       this.masterAnalyser = new AnalyserNode(ctx, { fftSize: 2048 });
-      this.previewAnalyser = new AnalyserNode(ctx, { fftSize: 2048 });
 
       this.masterBus.connect(this.masterAnalyser);
       this.masterBus.connect(this.masterDuck).connect(limiter);
-      this.previewBus.connect(this.previewAnalyser);
       this.previewBus.connect(limiter);
       limiter.connect(ctx.destination);
 
@@ -127,6 +126,25 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * An analyser showing what a module produces: its first audio output, or the
+   * main mix for Output modules. Null before the engine starts.
+   */
+  getAnalyser(nodeId: string): AnalyserNode | null {
+    const live = this.modules.get(nodeId);
+    if (!this.ctx || !live) return null;
+    const def = getModule(live.node.type);
+    if (def?.category === 'output') return this.masterAnalyser;
+    if (!live.analyser) {
+      const port = def?.outputs.find((p) => p.kind === 'audio');
+      const out = port && live.instance.outputs[port.id];
+      if (!out) return null;
+      live.analyser = new AnalyserNode(this.ctx, { fftSize: 2048 });
+      out.connect(live.analyser);
+    }
+    return live.analyser;
+  }
+
   private apply() {
     const ctx = this.ctx!;
     const diff = diffGraph(this.built, this.wanted);
@@ -134,7 +152,9 @@ export class AudioEngine {
     for (const e of diff.removedEdges) this.connect(e, false);
     for (const n of diff.removedNodes) {
       if (n.id === this.previewId) this.clearPreviewTap();
-      this.modules.get(n.id)?.instance.dispose();
+      const live = this.modules.get(n.id);
+      live?.instance.dispose();
+      live?.analyser?.disconnect();
       this.modules.delete(n.id);
     }
     for (const n of diff.addedNodes) {

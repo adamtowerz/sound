@@ -12,7 +12,7 @@ export function ParamControl({ spec, value, onChange }: Props) {
     return (
       <div className="param">
         <span className="param-label">{spec.label}</span>
-        <div className="segmented nodrag">
+        <div className="segmented">
           {spec.options.map((opt) => (
             <button
               key={opt}
@@ -33,7 +33,6 @@ export function ParamControl({ spec, value, onChange }: Props) {
     <label className="param" title="Double-click to reset" onDoubleClick={() => onChange(spec.default)}>
       <span className="param-label">{spec.label}</span>
       <input
-        className="nodrag nowheel"
         type="range"
         min={0}
         max={1}
