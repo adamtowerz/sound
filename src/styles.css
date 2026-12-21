@@ -1,0 +1,328 @@
+:root {
+  --bg: #0f1115;
+  --panel: #181b22;
+  --panel-2: #20242d;
+  --border: #2c313c;
+  --text: #e6e8ec;
+  --muted: #8b92a0;
+  --audio: #5eead4;
+  --note: #fbbf24;
+  --cat-source: #60a5fa;
+  --cat-modulator: #c084fc;
+  --cat-processor: #34d399;
+  --cat-control: #fbbf24;
+  --cat-output: #f87171;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root,
+.app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.app {
+  position: relative;
+}
+
+.react-flow {
+  --xy-background-color: var(--bg);
+}
+
+/* Palette */
+.palette {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 148px;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  padding: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  z-index: 5;
+}
+
+.palette h3 {
+  margin: 8px 0 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.palette h3:first-child {
+  margin-top: 0;
+}
+
+.palette-item {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 6px 8px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cat);
+  border-radius: 6px;
+  cursor: grab;
+}
+
+.palette-item:hover {
+  background: #272c37;
+}
+
+/* Category colour shared by palette items and modules */
+.cat-source { --cat: var(--cat-source); }
+.cat-modulator { --cat: var(--cat-modulator); }
+.cat-processor { --cat: var(--cat-processor); }
+.cat-control { --cat: var(--cat-control); }
+.cat-output { --cat: var(--cat-output); }
+
+/* Modules */
+
+/* React Flow styles its built-in node types (e.g. "output") by class; our
+   modules draw their own chrome. */
+.react-flow__node.react-flow__node-output,
+.react-flow__node.react-flow__node-input,
+.react-flow__node.react-flow__node-default {
+  width: auto;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.module {
+  width: 240px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+.module.selected {
+  border-color: var(--cat);
+  box-shadow: 0 0 0 1px var(--cat), 0 6px 20px rgb(0 0 0 / 0.35);
+}
+
+.module header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+  border-top: 3px solid var(--cat);
+  border-radius: 10px 10px 0 0;
+}
+
+.badge {
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--audio);
+  border-radius: 999px;
+}
+
+.ports {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.port-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.port {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 12px;
+  color: var(--muted);
+}
+
+.port.mod span::after {
+  content: ' ∿';
+  opacity: 0.6;
+}
+
+.react-flow .handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--panel);
+}
+
+.react-flow .handle.kind-audio { background: var(--audio); }
+.react-flow .handle.kind-note { background: var(--note); border-radius: 2px; }
+
+.react-flow__handle.connectingto { box-shadow: 0 0 0 3px rgb(255 255 255 / 0.5); }
+.react-flow__handle.connectingfrom:not(.valid) { opacity: 0.4; }
+
+.wire.kind-audio .react-flow__edge-path { stroke: var(--audio); stroke-width: 2; }
+.wire.kind-note .react-flow__edge-path { stroke: var(--note); stroke-width: 2; stroke-dasharray: 6 4; }
+.wire.selected .react-flow__edge-path { stroke: #fff; }
+
+.params {
+  padding: 6px 10px 8px;
+}
+
+.param {
+  display: grid;
+  grid-template-columns: 58px 1fr 62px;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.param-label {
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+}
+
+.param-value {
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  text-align: right;
+  user-select: none;
+}
+
+.param input[type='range'] {
+  width: 100%;
+  accent-color: var(--cat);
+}
+
+.segmented {
+  grid-column: 2 / 4;
+  display: flex;
+  gap: 2px;
+}
+
+.segmented button {
+  flex: 1;
+  padding: 3px 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.segmented button.active {
+  color: var(--bg);
+  background: var(--cat);
+  border-color: var(--cat);
+}
+
+.scope {
+  display: block;
+  margin: 0 10px 10px;
+  background: #0b0d10;
+  border-radius: 6px;
+}
+
+/* Keyboard */
+.keyboard {
+  position: relative;
+  height: 64px;
+  margin: 8px 10px 0;
+  user-select: none;
+  touch-action: none;
+}
+
+.key {
+  position: absolute;
+  top: 0;
+  border-radius: 0 0 3px 3px;
+  cursor: pointer;
+}
+
+.key.white {
+  height: 100%;
+  background: #e8e8e8;
+  border: 1px solid #555;
+}
+
+.key.black {
+  z-index: 1;
+  height: 60%;
+  background: #222;
+  border: 1px solid #000;
+}
+
+.key.down {
+  background: var(--note);
+}
+
+/* Audio state */
+.start-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgb(10 12 16 / 0.7);
+  backdrop-filter: blur(3px);
+}
+
+.start-button {
+  padding: 14px 32px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--bg);
+  background: var(--audio);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.audio-toggle {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  padding: 6px 12px;
+  font: inherit;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.audio-toggle.on {
+  color: var(--audio);
+}

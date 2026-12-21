@@ -1,0 +1,229 @@
+/**
+ * Owns the AudioContext and keeps a live Web Audio graph in step with the
+ * patch the user edits. The UI never touches Web Audio nodes directly: it
+ * hands the engine a new AudioGraph and the engine applies the difference.
+ */
+import { diffGraph, EMPTY_GRAPH, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
+import { getModule } from './modules';
+import type { ModuleInstance, NoteEvent } from './types';
+import { withDefaults } from './util';
+import { WORKLET_URLS } from './worklets';
+
+export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'error';
+
+interface LiveModule {
+  node: GraphNode;
+  instance: ModuleInstance;
+}
+
+interface Route {
+  target: string;
+  port: string;
+}
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private modules = new Map<string, LiveModule>();
+  /** What's actually built, versus `wanted`, the latest graph from the UI. */
+  private built: AudioGraph = EMPTY_GRAPH;
+  private wanted: AudioGraph = EMPTY_GRAPH;
+  /** Note routing: `${node}:${port}` to the inputs it feeds. */
+  private noteRoutes = new Map<string, Route[]>();
+
+  private masterBus!: GainNode;
+  /** Mutes the main mix while a node is being previewed. */
+  private masterDuck!: GainNode;
+  private previewBus!: GainNode;
+  masterAnalyser: AnalyserNode | null = null;
+  previewAnalyser: AnalyserNode | null = null;
+
+  private previewId: string | null = null;
+  private previewTap: AudioNode | null = null;
+
+  private _status: EngineStatus = 'idle';
+  private listeners = new Set<() => void>();
+
+  get status() {
+    return this._status;
+  }
+
+  /** The node currently heard through the preview bus, if any. */
+  get previewing() {
+    return this.previewTap ? this.previewId : null;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private setStatus(status: EngineStatus) {
+    this._status = status;
+    for (const l of this.listeners) l();
+  }
+
+  /** Must be called from a user gesture: browsers block audio until then. */
+  async start() {
+    if (this.ctx) {
+      await this.ctx.resume();
+      this.setStatus('running');
+      return;
+    }
+    this.setStatus('starting');
+    try {
+      const ctx = new AudioContext({ latencyHint: 'interactive' });
+      await Promise.all(WORKLET_URLS.map((url) => ctx.audioWorklet.addModule(url)));
+
+      this.masterBus = new GainNode(ctx);
+      this.masterDuck = new GainNode(ctx);
+      this.previewBus = new GainNode(ctx);
+      // A brick-wall-ish limiter protects ears and speakers from runaway patches.
+      const limiter = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
+      this.masterAnalyser = new AnalyserNode(ctx, { fftSize: 2048 });
+      this.previewAnalyser = new AnalyserNode(ctx, { fftSize: 2048 });
+
+      this.masterBus.connect(this.masterAnalyser);
+      this.masterBus.connect(this.masterDuck).connect(limiter);
+      this.previewBus.connect(this.previewAnalyser);
+      this.previewBus.connect(limiter);
+      limiter.connect(ctx.destination);
+
+      ctx.onstatechange = () => this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
+      this.ctx = ctx;
+      this.apply();
+      this.updatePreview();
+      this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
+    } catch (err) {
+      console.error('Audio engine failed to start', err);
+      this.setStatus('error');
+    }
+  }
+
+  async suspend() {
+    await this.ctx?.suspend();
+  }
+
+  now(): number {
+    return this.ctx?.currentTime ?? 0;
+  }
+
+  /** Brings the audio graph in line with `graph`. Cheap when nothing changed. */
+  sync(graph: AudioGraph) {
+    this.wanted = validEdges(graph);
+    if (this.ctx) this.apply();
+  }
+
+  /** Solo a node: hear its first audio output instead of the main mix. */
+  setPreview(nodeId: string | null) {
+    if (nodeId === this.previewId) return;
+    this.previewId = nodeId;
+    if (this.ctx) this.updatePreview();
+  }
+
+  /** Sends a note event out of a node's port, e.g. from the on-screen keyboard. */
+  emit(nodeId: string, port: string, event: NoteEvent) {
+    for (const route of this.noteRoutes.get(`${nodeId}:${port}`) ?? []) {
+      this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+    }
+  }
+
+  private apply() {
+    const ctx = this.ctx!;
+    const diff = diffGraph(this.built, this.wanted);
+
+    for (const e of diff.removedEdges) this.connect(e, false);
+    for (const n of diff.removedNodes) {
+      if (n.id === this.previewId) this.clearPreviewTap();
+      this.modules.get(n.id)?.instance.dispose();
+      this.modules.delete(n.id);
+    }
+    for (const n of diff.addedNodes) {
+      const def = getModule(n.type);
+      if (!def) {
+        console.warn(`Unknown module type "${n.type}"`);
+        continue;
+      }
+      const instance = def.create(
+        {
+          ctx,
+          destination: this.masterBus,
+          emit: (port, event) => this.emit(n.id, port, event),
+        },
+        withDefaults(def, n.params),
+      );
+      this.modules.set(n.id, { node: n, instance });
+    }
+    for (const c of diff.paramChanges) {
+      this.modules.get(c.id)?.instance.setParam(c.param, c.value);
+    }
+    for (const e of diff.addedEdges) this.connect(e, true);
+
+    for (const n of this.wanted.nodes) {
+      const live = this.modules.get(n.id);
+      if (live) live.node = n;
+    }
+    this.built = this.wanted;
+    this.rebuildNoteRoutes();
+    const touched = (n: GraphNode) => n.id === this.previewId;
+    if (diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
+  }
+
+  private connect(e: GraphEdge, on: boolean) {
+    const from = this.modules.get(e.source);
+    const to = this.modules.get(e.target);
+    if (!from || !to) return;
+    if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // note edges are routed, not wired
+    const out = from.instance.outputs[e.sourceHandle];
+    const input = to.instance.inputs[e.targetHandle];
+    if (!out || !input) return;
+    if (on) {
+      out.connect(input);
+    } else {
+      try {
+        out.disconnect(input);
+      } catch {
+        // Already disconnected, e.g. the target was disposed first.
+      }
+    }
+  }
+
+  private rebuildNoteRoutes() {
+    this.noteRoutes.clear();
+    for (const e of this.built.edges) {
+      const source = this.modules.get(e.source);
+      if (!source || findPort(source.node.type, 'outputs', e.sourceHandle)?.kind !== 'note') continue;
+      const key = `${e.source}:${e.sourceHandle}`;
+      const routes = this.noteRoutes.get(key) ?? [];
+      routes.push({ target: e.target, port: e.targetHandle });
+      this.noteRoutes.set(key, routes);
+    }
+  }
+
+  private updatePreview() {
+    const ctx = this.ctx!;
+    this.clearPreviewTap();
+    const live = this.previewId ? this.modules.get(this.previewId) : undefined;
+    const def = live && getModule(live.node.type);
+    const port = def?.outputs.find((p) => p.kind === 'audio');
+    const tap = port && live!.instance.outputs[port.id];
+    if (tap) {
+      tap.connect(this.previewBus);
+      this.previewTap = tap;
+    }
+    // Output nodes and nodes without audio (e.g. Keys) leave the main mix playing.
+    this.masterDuck.gain.setTargetAtTime(tap ? 0 : 1, ctx.currentTime, 0.01);
+    for (const l of this.listeners) l();
+  }
+
+  private clearPreviewTap() {
+    if (!this.previewTap) return;
+    try {
+      this.previewTap.disconnect(this.previewBus);
+    } catch {
+      // Already gone.
+    }
+    this.previewTap = null;
+  }
+}
+
+export const engine = new AudioEngine();

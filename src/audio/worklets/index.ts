@@ -1,0 +1,5 @@
+// `?worker&url` makes Vite bundle the worklet (resolving its imports) and give
+// us a URL for audioWorklet.addModule().
+import noiseUrl from './noise.worklet.ts?worker&url';
+
+export const WORKLET_URLS = [noiseUrl];
