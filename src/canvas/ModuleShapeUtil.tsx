@@ -19,6 +19,8 @@ import type { ModuleDefinition, ParamValue, ParamValues } from '../audio/types';
 import { num } from '../audio/util';
 import { Keyboard } from '../ui/Keyboard';
 import { Knob, formatParam, type LiveState } from '../ui/Knob';
+import { ArrangerGrid } from '../ui/ArrangerGrid';
+import { ClockView } from '../ui/ClockView';
 import { SequencerGrid } from '../ui/SequencerGrid';
 import { COLORS, formatDb, latest, levels, meterUnit, mix, useFrame } from '../ui/signal';
 import { useEngineStatus, usePreviewing } from '../ui/useEngine';
@@ -173,9 +175,19 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
             <SequencerGrid
               nodeId={shape.id}
               pattern={String(params.pattern ?? '')}
+              slot={String(params.slot ?? 'A')}
               octave={Number(params.octave)}
               onChange={(pattern) => setParam('pattern', pattern)}
+              onSlot={(slot) => setParam('slot', slot)}
             />
+          </div>
+        ) : band.kind === 'arranger' ? (
+          <div className="interactive band-ui" {...controlProps}>
+            <ArrangerGrid nodeId={shape.id} sequence={String(params.sequence ?? '')} onChange={(v) => setParam('sequence', v)} />
+          </div>
+        ) : band.kind === 'clock' ? (
+          <div className="interactive band-ui" {...controlProps}>
+            <ClockView nodeId={shape.id} />
           </div>
         ) : (
           <Viz kind={band.kind} nodeId={shape.id} moduleType={def.type} params={params} width={band.width} height={band.height} />
@@ -224,7 +236,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
     const analyser = engine.getAnalyser(nodeId);
     const status = engine.getStatus(nodeId);
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
-    if (def.type === 'sequencer') activity = status?.playing ? 1 : 0;
+    if (def.type === 'sequencer' || def.type === 'arranger' || def.type === 'clock') activity = status?.playing ? 1 : 0;
     if (led.current) led.current.style.background = warn ? COLORS.warning : mix('#3A424C', COLORS.bright, activity * 1.4);
     const value = readout(def, paramsRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
@@ -261,7 +273,16 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'keys': return `C${p.octave}`;
     case 'sequencer': {
       const s = engine.getStatus(nodeId);
-      return s?.playing && s.step !== undefined ? `STEP ${s.step + 1}/16` : 'STOPPED';
+      const slot = 'ABCD'[s?.values?.slot ?? 0];
+      return s?.playing && s.step !== undefined ? `${slot} · STEP ${s.step + 1}/16` : `${slot} · WAITING FOR CLOCK`;
+    }
+    case 'arranger': {
+      const s = engine.getStatus(nodeId);
+      return s?.playing && s.step !== undefined ? `BAR ${s.step + 1}` : 'WAITING FOR CLOCK';
+    }
+    case 'clock': {
+      const s = engine.getStatus(nodeId);
+      return s?.playing ? fmt('tempo') : 'STOPPED';
     }
   }
   return '';
@@ -292,15 +313,18 @@ function RowControl({
   paramsRef.current = params;
   const label = (param && port?.param ? param.label : row.label).toUpperCase();
 
-  if (port?.kind === 'note' && !param) return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} />;
+  if (port && port.kind !== 'audio' && !param)
+    return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} text={port.kind === 'note' ? 'NOTES' : 'TRIG'} />;
 
   let live: (() => LiveState | null) | undefined;
   if (connection && port) {
     const source = connection.sourceId;
-    if (port.kind === 'note' && param) {
+    if (port.kind !== 'audio' && param) {
+      // Notes set this parameter (an oscillator's pitch, a sequencer's pattern): show what they set it to.
       live = () => {
         const v = engine.getStatus(nodeId)?.values?.[param.id];
-        return v === undefined ? null : { value: v };
+        if (v === undefined) return null;
+        return param.type === 'enum' ? { text: param.options[v] ?? '' } : { value: v };
       };
     } else if (port.modulation && param?.type === 'number' && depth) {
       live = () => {
@@ -347,7 +371,7 @@ function RowControl({
   );
 }
 
-function GateLight({ nodeId, port, label, patched }: { nodeId: string; port: string; label: string; patched: boolean }) {
+function GateLight({ nodeId, port, label, patched, text }: { nodeId: string; port: string; label: string; patched: boolean; text: string }) {
   const light = useRef<HTMLSpanElement>(null);
   useFrame(() => {
     if (light.current) light.current.classList.toggle('on', engine.isGateOpen(nodeId, port));
@@ -356,7 +380,7 @@ function GateLight({ nodeId, port, label, patched }: { nodeId: string; port: str
     <div className="knob gate">
       <span className="gate-light" ref={light} />
       <span className="knob-label">{label}</span>
-      <span className="knob-value">{patched ? 'NOTES' : '—'}</span>
+      <span className="knob-value">{patched ? text : '—'}</span>
     </div>
   );
 }

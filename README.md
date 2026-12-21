@@ -43,12 +43,22 @@ passed to `<Tldraw licenseKey=…>`.
   (`src/canvas/restrictTldraw.ts`).
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
-- **Sequence** melodies and chords with the Sequencer: click a cell to add a
-  note to that step (several in one step play together as a chord), click it
-  again to remove it, drag to paint or erase, and press Play. Tempo, gate
-  length and octave are adjustable (and patchable) while it plays. The
-  Oscillator is paraphonic, so chords sound through one patch: up to 6
+- **Keep time** with the Clock: press Play on it. It sends a tick every
+  sixteenth note at its tempo on CLK, and a RESET when it starts. Everything
+  that steps is clocked from it, so it all stays in time.
+- **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
+  and RESET into it): click a cell to add a note to that step (several in one
+  step play together as a chord), click it again to remove it, drag to paint
+  or erase. It holds four patterns, A–D, on the tabs above the grid; DIV slows
+  it to every 2nd, 4th… tick, and END fires each time its loop comes round.
+  The Oscillator is paraphonic, so chords sound through one patch: up to 6
   voices, sharing the filter, envelope and amp after it.
+- **Arrange** a song by sequencing sequencers. The PATTERN knob picks the
+  Sequencer's pattern; patch notes into its PATTERN socket and they pick it
+  instead (C = A, C♯ = B, D = C, D♯ = D), from the start of the next loop.
+  The Arranger is a sequencer made for this: a bar per step (at ÷16), each
+  choosing a pattern or holding the last, looping after its last choice. But
+  any note source works: another Sequencer, or Keys played live.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Architecture
@@ -115,11 +125,22 @@ AudioNodes, `setParam`, optional `onEvent`, `dispose`). The canvas renders any
 module generically from its definition, so adding a module means adding one
 file to `src/audio/modules/` and listing it in `modules/index.ts`.
 
-**Two kinds of signal.** `audio` ports are Web Audio connections, used for both
-sound and modulation (modulation inputs go through a gain node that sets the
-depth, into an AudioParam). `note` ports carry `NoteEvent`s, timestamped in
-AudioContext time; the engine routes them along note edges to each target's
-`onEvent`. This is the seam sequencers plug into.
+**Three kinds of signal.** `audio` ports are Web Audio connections, used for
+both sound and modulation (modulation inputs go through a gain node that sets
+the depth, into an AudioParam). `note` ports carry note on/off events and
+`trigger` ports carry timing events (clock ticks, resets, end of loop), both
+timestamped in AudioContext time; the engine routes them along their wires to
+each target's `onEvent`.
+
+**Time is a signal.** Only the Clock keeps time: a lookahead scheduler (a
+25 ms timer emitting every tick due in the next 120 ms with its exact time).
+Sequencers and the Arranger step on its ticks, so a song is a patch: a Clock
+stepping an Arranger whose notes choose a Sequencer's pattern. For that to
+work, a module that controls another must hear each tick first, or the
+controlled one would already have played the step at that time.
+`graph.ts`'s `eventRanks` ranks modules by how far their events reach, and
+the engine delivers every event to higher-ranked targets first. Pattern
+changes then take effect at the next loop start, so patterns stay whole.
 
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto
@@ -128,12 +149,11 @@ before the speakers. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 
-- **Sequencing.** The Sequencer (`audio/modules/sequencer.ts`) uses a lookahead
-  scheduler: a 25 ms timer emits every note due in the next 120 ms with its
-  exact AudioContext time, through the same note ports Keys uses. Next steps: a
-  shared transport/clock so several sequencers stay in sync, running the timer
-  in a Worker (browsers throttle main-thread timers in background tabs, which
-  would cause gaps), and longer patterns, velocity and ties.
+- **Sequencing.** Next steps: running the Clock's timer in a Worker (browsers
+  throttle main-thread timers in background tabs, which would cause gaps);
+  logic modules so gates can decide what plays (a sequential switch, counters,
+  probability and conditions on steps); a stepped CV output on the Sequencer
+  for addressing other modules; and longer patterns, velocity and ties.
 - **Polyphony.** Today a patch is paraphonic at most: the Oscillator plays
   chords, but every note shares one filter, envelope and amp, so the notes of
   a chord can't be shaped separately. The likely route to full polyphony is to let a

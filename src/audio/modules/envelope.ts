@@ -29,7 +29,7 @@ export const envelope: ModuleDefinition = {
         p[id] = value;
       },
       onEvent(port, event) {
-        if (port !== 'gate') return;
+        if (port !== 'gate' || event.type === 'trigger') return;
         const t = event.time;
         if (event.type === 'noteOn') {
           held.add(event.note);

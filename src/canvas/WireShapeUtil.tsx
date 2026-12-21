@@ -165,7 +165,7 @@ function Wire({ wire }: { wire: WireShape }) {
 function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId } {
   const { start, end } = getWireBindings(editor, wire);
   const kind = getWireKind(editor, wire);
-  let type: 'audio' | 'cv' | 'gate' = kind === 'note' ? 'gate' : 'audio';
+  let type: 'audio' | 'cv' | 'gate' = kind === 'audio' ? 'audio' : 'gate';
   const target = end && editor.getShape(end.toId);
   if (type === 'audio' && target && editor.isShapeOfType(target, 'module')) {
     const port = getModule(target.props.moduleType)?.inputs.find((p) => p.id === end.props.portId);

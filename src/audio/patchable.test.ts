@@ -30,7 +30,7 @@ describe('patchable parameters', () => {
   it('measures depth in the parameter’s units, or as a fraction of its range', () => {
     const cutoff = getModule('filter')!.params.find((p) => p.id === 'cutoff') as NumberParamSpec;
     expect(depthSpan({ id: 'c', label: 'c', kind: 'audio' }, cutoff, 600)).toBe(600);
-    const tempo = getModule('sequencer')!.params.find((p) => p.id === 'tempo') as NumberParamSpec;
+    const tempo = getModule('clock')!.params.find((p) => p.id === 'tempo') as NumberParamSpec;
     expect(depthSpan({ id: 't', label: 't', kind: 'audio', depthUnit: 'range' }, tempo, 0.5)).toBe((tempo.max - tempo.min) / 2);
   });
 });

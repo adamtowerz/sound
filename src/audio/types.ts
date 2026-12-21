@@ -9,8 +9,10 @@
  * - `note`: discrete note events (note on/off), the seed of the
  *   sequencing layer. Keyboards and sequencers emit these; oscillators and
  *   envelopes consume them.
+ * - `trigger`: instantaneous timing events (clock ticks, resets, end of a
+ *   loop). Clocks emit these; sequencers step on them.
  */
-export type PortKind = 'audio' | 'note';
+export type PortKind = 'audio' | 'note' | 'trigger';
 
 export interface PortSpec {
   id: string;
@@ -72,6 +74,14 @@ export type NoteEvent =
   | { type: 'noteOn'; note: number; velocity: number; time: number }
   | { type: 'noteOff'; note: number; time: number };
 
+export interface TriggerEvent {
+  type: 'trigger';
+  time: number;
+}
+
+/** What travels along `note` and `trigger` wires. Times are AudioContext seconds. */
+export type ModuleEvent = NoteEvent | TriggerEvent;
+
 /** A live module: the Web Audio nodes behind one node on the canvas. */
 export interface ModuleInstance {
   /** Audio inputs, keyed by port id. */
@@ -79,8 +89,10 @@ export interface ModuleInstance {
   /** Audio outputs, keyed by port id. */
   outputs: Record<string, AudioNode>;
   setParam(id: string, value: ParamValue): void;
-  /** Receives events arriving on `note` inputs. */
-  onEvent?(port: string, event: NoteEvent): void;
+  /** Receives events arriving on `note` and `trigger` inputs. */
+  onEvent?(port: string, event: ModuleEvent): void;
+  /** Told which inputs have a wire attached, whenever that changes. */
+  setPatched?(inputs: ReadonlySet<string>): void;
   /** Transient commands from the UI that aren't saved, e.g. play/stop. */
   command?(name: string): void;
   /** Live state for the UI to display, e.g. the current step. */
@@ -107,8 +119,8 @@ export interface ModuleContext {
   ctx: AudioContext;
   /** Where the Output module sends its signal. */
   destination: AudioNode;
-  /** Sends an event out of one of this module's `note` outputs. */
-  emit(port: string, event: NoteEvent): void;
+  /** Sends an event out of one of this module's `note` or `trigger` outputs. */
+  emit(port: string, event: ModuleEvent): void;
 }
 
 export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output';

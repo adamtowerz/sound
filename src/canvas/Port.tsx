@@ -5,7 +5,7 @@ import { portState } from './ports';
 
 /** The signal type a socket shows: plug shape, not colour, tells them apart. */
 export function plugType(port: PortSpec) {
-  if (port.kind === 'note') return 'gate';
+  if (port.kind !== 'audio') return 'gate';
   return port.modulation ? 'cv' : 'audio';
 }
 

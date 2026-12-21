@@ -101,3 +101,37 @@ export function validEdges(graph: AudioGraph): AudioGraph {
   });
   return edges.length === graph.edges.length ? graph : { nodes: graph.nodes, edges };
 }
+
+/**
+ * Ranks modules by how far their event (note and trigger) outputs reach:
+ * 0 for a module whose events go nowhere, otherwise one more than the
+ * highest-ranked module it sends events to. Delivering each event to
+ * higher-ranked targets first means a module that controls another (say an
+ * arranger choosing a sequencer's pattern) reacts to a clock tick before the
+ * module it controls does. Cycles are cut where they're found.
+ */
+export function eventRanks(graph: AudioGraph): Map<string, number> {
+  const types = new Map(graph.nodes.map((n) => [n.id, n.type]));
+  const targets = new Map<string, string[]>();
+  for (const e of graph.edges) {
+    const type = types.get(e.source);
+    const kind = type && findPort(type, 'outputs', e.sourceHandle)?.kind;
+    if (!kind || kind === 'audio') continue;
+    targets.set(e.source, [...(targets.get(e.source) ?? []), e.target]);
+  }
+  const ranks = new Map<string, number>();
+  const visiting = new Set<string>();
+  const rank = (id: string): number => {
+    const known = ranks.get(id);
+    if (known !== undefined) return known;
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    let r = 0;
+    for (const t of targets.get(id) ?? []) r = Math.max(r, 1 + rank(t));
+    visiting.delete(id);
+    ranks.set(id, r);
+    return r;
+  };
+  for (const n of graph.nodes) rank(n.id);
+  return ranks;
+}

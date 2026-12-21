@@ -478,6 +478,7 @@ body,
 .sequencer {
   display: flex;
   flex-direction: column;
+  height: 100%;
   padding: 8px;
   user-select: none;
 }
@@ -512,22 +513,174 @@ body,
   cursor: default;
 }
 
+/* The grid stretches to fill the band; rows are at least 12px (SEQUENCER_ROW_HEIGHT). */
 .sequencer-grid {
+  flex: 1;
   display: flex;
   flex-direction: column;
   touch-action: none;
 }
 
 .sequencer-row {
+  flex: 1;
   display: grid;
   grid-template-columns: 24px repeat(16, 1fr);
-  height: 12px;
+  min-height: 12px;
 }
 
 .sequencer-note {
+  align-self: center;
   font: 400 8px var(--mono-font);
-  line-height: 12px;
   color: var(--dim);
+}
+
+.transport-spacer {
+  flex: 1;
+}
+
+.slot-tab {
+  position: relative;
+  width: 30px;
+  font: 600 12px var(--label-font);
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  background: var(--node);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.slot-tab.empty {
+  color: #4a535e;
+}
+
+.slot-tab.active {
+  color: var(--bright);
+  border-color: #6b7580;
+}
+
+/* The pattern that's playing gets a light under its letter. */
+.slot-tab.playing::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--bright);
+}
+
+/* Arranger */
+.arranger {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: 8px;
+  user-select: none;
+}
+
+.arranger-bars,
+.arranger-row {
+  display: grid;
+  grid-template-columns: 24px repeat(16, 1fr);
+  gap: 0 1px;
+}
+
+.arranger-bars span {
+  font: 400 8px var(--mono-font);
+  color: #4a535e;
+  text-align: center;
+}
+
+.arranger-bars span.playhead {
+  color: var(--bright);
+}
+
+.arranger-row {
+  flex: 1;
+}
+
+.arranger-name {
+  align-self: center;
+  font: 600 11px var(--label-font);
+  color: var(--dim);
+}
+
+.arranger-cell {
+  background: #20252c;
+  cursor: pointer;
+}
+
+.arranger-cell.beat {
+  margin-left: 2px;
+}
+
+.arranger-cell.held {
+  background: #2c323a;
+}
+
+.arranger-cell.outside {
+  opacity: 0.35;
+}
+
+.arranger-row .arranger-cell.playhead {
+  box-shadow: inset 0 0 0 1px #6b7580;
+}
+
+.arranger-row .arranger-cell.on {
+  background: var(--text);
+}
+
+.arranger-row .arranger-cell.on.playhead {
+  background: var(--bright);
+}
+
+/* Clock */
+.clock {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: 10px;
+}
+
+.clock-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 30px;
+}
+
+.clock-top .transport-button {
+  height: 100%;
+}
+
+.clock-position {
+  font: 400 20px var(--mono-font);
+  color: var(--bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-ticks {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 2px;
+  height: 14px;
+}
+
+.clock-ticks span {
+  background: #262b32;
+}
+
+.clock-ticks span.beat {
+  background: #2f3540;
+}
+
+.clock-ticks span.on {
+  background: var(--bright);
 }
 
 .sequencer-cell {

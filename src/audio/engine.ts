@@ -3,10 +3,10 @@
  * patch the user edits. The UI never touches Web Audio nodes directly: it
  * hands the engine a new AudioGraph and the engine applies the difference.
  */
-import { diffGraph, EMPTY_GRAPH, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
+import { diffGraph, EMPTY_GRAPH, eventRanks, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
 import { depthSpan } from './patchable';
-import type { ModuleDefinition, ModuleInstance, ModuleStatus, NoteEvent, NumberParamSpec, ParamValues, PortSpec } from './types';
+import type { ModuleDefinition, ModuleEvent, ModuleInstance, ModuleStatus, NumberParamSpec, ParamValues, PortSpec } from './types';
 import { glide, num, withDefaults } from './util';
 import { WORKLET_URLS } from './worklets';
 
@@ -50,10 +50,15 @@ export class AudioEngine {
   /** What's actually built, versus `wanted`, the latest graph from the UI. */
   private built: AudioGraph = EMPTY_GRAPH;
   private wanted: AudioGraph = EMPTY_GRAPH;
-  /** Note routing: `${node}:${port}` to the inputs it feeds. */
-  private noteRoutes = new Map<string, Route[]>();
-  /** Recent note events per `${node}:${port}` input, for gate lights. Events can be scheduled ahead. */
-  private gateEvents = new Map<string, NoteEvent[]>();
+  /**
+   * Event routing (note and trigger wires): `${node}:${port}` to the inputs it
+   * feeds, upstream modules first (see eventRanks).
+   */
+  private eventRoutes = new Map<string, Route[]>();
+  /** Recent events per `${node}:${port}` input, for gate lights. Events can be scheduled ahead. */
+  private gateEvents = new Map<string, ModuleEvent[]>();
+  /** Which inputs of each module have a wire, as last told to the module. */
+  private patched = new Map<string, string>();
 
   private masterBus!: GainNode;
   /** Mutes the main mix while a node is being previewed. */
@@ -147,8 +152,8 @@ export class AudioEngine {
   }
 
   /** Sends a note event out of a node's port, e.g. from the on-screen keyboard. */
-  emit(nodeId: string, port: string, event: NoteEvent) {
-    for (const route of this.noteRoutes.get(`${nodeId}:${port}`) ?? []) {
+  emit(nodeId: string, port: string, event: ModuleEvent) {
+    for (const route of this.eventRoutes.get(`${nodeId}:${port}`) ?? []) {
       this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
       const key = `${route.target}:${route.port}`;
       const events = this.gateEvents.get(key) ?? [];
@@ -158,7 +163,10 @@ export class AudioEngine {
     }
   }
 
-  /** Whether a note input currently has a note held, as of the audio clock. */
+  /**
+   * Whether an event input is lit, as of the audio clock: a note input while a
+   * note is held, a trigger input briefly after each trigger.
+   */
   isGateOpen(nodeId: string, port: string): boolean {
     const events = this.gateEvents.get(`${nodeId}:${port}`);
     if (!events) return false;
@@ -166,7 +174,8 @@ export class AudioEngine {
     let held = 0;
     for (const e of events) {
       if (e.time > now) continue;
-      held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
+      if (e.type === 'trigger') held = now - e.time < 0.05 ? 1 : 0;
+      else held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
     }
     return held > 0;
   }
@@ -221,6 +230,7 @@ export class AudioEngine {
         input.sampler?.disconnect();
       }
       this.modules.delete(n.id);
+      this.patched.delete(n.id);
     }
     for (const n of diff.addedNodes) {
       const def = getModule(n.type);
@@ -254,7 +264,8 @@ export class AudioEngine {
       if (live) live.node = n;
     }
     this.built = this.wanted;
-    this.rebuildNoteRoutes();
+    this.rebuildEventRoutes();
+    this.updatePatched();
     const touched = (n: GraphNode) => n.id === this.previewId;
     if (diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
   }
@@ -280,7 +291,7 @@ export class AudioEngine {
     const from = this.modules.get(e.source);
     const to = this.modules.get(e.target);
     if (!from || !to) return;
-    if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // note edges are routed, not wired
+    if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // event edges are routed, not wired
     const out = from.instance.outputs[e.sourceHandle];
     const input = to.instance.inputs[e.targetHandle] ?? to.paramInputs[e.targetHandle]?.depth;
     if (!out || !input) return;
@@ -295,15 +306,34 @@ export class AudioEngine {
     }
   }
 
-  private rebuildNoteRoutes() {
-    this.noteRoutes.clear();
+  private rebuildEventRoutes() {
+    this.eventRoutes.clear();
+    const ranks = eventRanks(this.built);
     for (const e of this.built.edges) {
       const source = this.modules.get(e.source);
-      if (!source || findPort(source.node.type, 'outputs', e.sourceHandle)?.kind !== 'note') continue;
+      const kind = source && findPort(source.node.type, 'outputs', e.sourceHandle)?.kind;
+      if (!kind || kind === 'audio') continue;
       const key = `${e.source}:${e.sourceHandle}`;
-      const routes = this.noteRoutes.get(key) ?? [];
+      const routes = this.eventRoutes.get(key) ?? [];
       routes.push({ target: e.target, port: e.targetHandle });
-      this.noteRoutes.set(key, routes);
+      this.eventRoutes.set(key, routes);
+    }
+    for (const routes of this.eventRoutes.values()) routes.sort((a, b) => (ranks.get(b.target) ?? 0) - (ranks.get(a.target) ?? 0));
+  }
+
+  /** Tells modules which of their inputs are wired, when that changes. */
+  private updatePatched() {
+    const inputs = new Map<string, Set<string>>();
+    for (const e of this.built.edges) {
+      if (!inputs.has(e.target)) inputs.set(e.target, new Set());
+      inputs.get(e.target)!.add(e.targetHandle);
+    }
+    for (const [id, live] of this.modules) {
+      const ports = inputs.get(id) ?? new Set<string>();
+      const key = [...ports].sort().join(',');
+      if (this.patched.get(id) === key) continue;
+      this.patched.set(id, key);
+      live.instance.setPatched?.(ports);
     }
   }
 

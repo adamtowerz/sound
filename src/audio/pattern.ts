@@ -31,3 +31,29 @@ export function formatPattern(pattern: Pattern): string {
 export function toggleNote(step: Step, pitch: number): Step {
   return step.includes(pitch) ? step.filter((n) => n !== pitch) : [...step, pitch].sort((a, b) => a - b);
 }
+
+/**
+ * A sequencer holds several patterns ("slots"), saved together with "|"
+ * between them ("0+3+7,,7|12,,10"). A single pattern saved before slots
+ * existed reads as slot A.
+ */
+export const SLOTS = 4;
+export const SLOT_NAMES = ['A', 'B', 'C', 'D'] as const;
+
+export function parseSlots(text: string): Pattern[] {
+  const parts = text.split('|');
+  return Array.from({ length: SLOTS }, (_, i) => parsePattern(parts[i] ?? ''));
+}
+
+export function formatSlots(slots: Pattern[]): string {
+  return slots.map(formatPattern).join('|');
+}
+
+/**
+ * The slot a note selects, by pitch class: C plays A, C♯ plays B, D plays C,
+ * D♯ plays D (and on round again). So any note source can choose patterns:
+ * an Arranger, another Sequencer's bottom rows, or Keys played live.
+ */
+export function slotOfNote(note: number): number {
+  return (((note % 12) + 12) % 12) % SLOTS;
+}

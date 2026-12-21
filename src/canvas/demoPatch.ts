@@ -5,7 +5,11 @@ import { defaultParams } from '../audio/util';
 import { getNextWireIndex } from './keepWiresAtBottom';
 import { bindWire } from './WireBindingUtil';
 
-/** A small subtractive mono synth with a melody, so a first visit makes sound straight away. */
+/**
+ * A small paraphonic synth playing a little song, so a first visit makes sound
+ * straight away (press play on the Clock): the Clock steps an Arranger, which
+ * picks which of the Sequencer's patterns plays each bar.
+ */
 export function createDemoPatch(editor: Editor) {
   const ids: Record<string, ReturnType<typeof createShapeId>> = {};
   const module = (name: string, type: string, x: number, y: number, params: ParamValues = {}) => {
@@ -26,8 +30,10 @@ export function createDemoPatch(editor: Editor) {
   };
 
   editor.run(() => {
-    module('seq', 'sequencer', -560, -300);
-    module('keys', 'keys', -400, -20);
+    module('clock', 'clock', -2020, -160);
+    module('arr', 'arranger', -1640, -480);
+    module('seq', 'sequencer', -1020, -220);
+    module('keys', 'keys', -400, 380);
     module('lfo', 'lfo', -350, 150, { rate: 0.5, depth: 0.6 });
     module('osc', 'oscillator', 0, -200);
     module('env', 'envelope', 0, 120);
@@ -35,6 +41,11 @@ export function createDemoPatch(editor: Editor) {
     module('amp', 'amp', 760, -120, { level: 0 });
     module('out', 'output', 1120, -120);
 
+    wire('clock', 'clock', 'arr', 'clock');
+    wire('clock', 'reset', 'arr', 'reset');
+    wire('clock', 'clock', 'seq', 'clock');
+    wire('clock', 'reset', 'seq', 'reset');
+    wire('arr', 'pattern', 'seq', 'select');
     wire('seq', 'notes', 'osc', 'pitch');
     wire('seq', 'notes', 'env', 'gate');
     wire('keys', 'notes', 'osc', 'pitch');
