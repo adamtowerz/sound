@@ -18,6 +18,14 @@ export interface PortSpec {
   kind: PortKind;
   /** Audio inputs that modulate a parameter rather than carry sound. */
   modulation?: boolean;
+  /**
+   * The parameter set by this input's knob. An input and its parameter are
+   * drawn as one row: the knob is the manual setting, and a patched cable acts
+   * on top of it.
+   */
+  param?: string;
+  /** For modulation inputs: the parameter scaling how far the cable moves `param`. */
+  depthParam?: string;
 }
 
 export interface NumberParamSpec {
@@ -72,12 +80,16 @@ export interface ModuleInstance {
   command?(name: string): void;
   /** Live state for the UI to display, e.g. the current step. */
   getStatus?(): ModuleStatus;
+  /** Magnitude response at the given frequencies, for modules that filter. */
+  getResponse?(frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): void;
   dispose(): void;
 }
 
 export interface ModuleStatus {
   playing?: boolean;
   step?: number;
+  /** Live values of parameters driven from outside, e.g. frequency set by notes. */
+  values?: Record<string, number>;
 }
 
 export interface ModuleContext {

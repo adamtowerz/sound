@@ -8,7 +8,7 @@ export const amp: ModuleDefinition = {
   description: 'Voltage-controlled amplifier: out = in × (level + cv). Patch an envelope into cv with level at 0.',
   inputs: [
     { id: 'in', label: 'In', kind: 'audio' },
-    { id: 'cv', label: 'CV', kind: 'audio', modulation: true },
+    { id: 'cv', label: 'CV', kind: 'audio', modulation: true, param: 'level' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
   params: [{ id: 'level', label: 'Level', type: 'number', min: 0, max: 2, default: 1 }],

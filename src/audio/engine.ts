@@ -31,6 +31,8 @@ export class AudioEngine {
   private wanted: AudioGraph = EMPTY_GRAPH;
   /** Note routing: `${node}:${port}` to the inputs it feeds. */
   private noteRoutes = new Map<string, Route[]>();
+  /** Recent note events per `${node}:${port}` input, for gate lights. Events can be scheduled ahead. */
+  private gateEvents = new Map<string, NoteEvent[]>();
 
   private masterBus!: GainNode;
   /** Mutes the main mix while a node is being previewed. */
@@ -123,7 +125,25 @@ export class AudioEngine {
   emit(nodeId: string, port: string, event: NoteEvent) {
     for (const route of this.noteRoutes.get(`${nodeId}:${port}`) ?? []) {
       this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+      const key = `${route.target}:${route.port}`;
+      const events = this.gateEvents.get(key) ?? [];
+      events.push(event);
+      if (events.length > 32) events.splice(0, events.length - 32);
+      this.gateEvents.set(key, events);
     }
+  }
+
+  /** Whether a note input currently has a note held, as of the audio clock. */
+  isGateOpen(nodeId: string, port: string): boolean {
+    const events = this.gateEvents.get(`${nodeId}:${port}`);
+    if (!events) return false;
+    const now = this.now();
+    let held = 0;
+    for (const e of events) {
+      if (e.time > now) continue;
+      held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
+    }
+    return held > 0;
   }
 
   /**
@@ -147,6 +167,14 @@ export class AudioEngine {
 
   command(nodeId: string, name: string) {
     this.modules.get(nodeId)?.instance.command?.(name);
+  }
+
+  /** Fills `magnitude` with a module's response at `frequencies`. False if it has none. */
+  getResponse(nodeId: string, frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): boolean {
+    const instance = this.modules.get(nodeId)?.instance;
+    if (!instance?.getResponse) return false;
+    instance.getResponse(frequencies, magnitude);
+    return true;
   }
 
   getStatus(nodeId: string): ModuleStatus | undefined {

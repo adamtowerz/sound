@@ -9,20 +9,22 @@ import {
   useValue,
   type RecordProps,
   type TLShape,
+  type TLShapeId,
 } from 'tldraw';
-import type { PointerEvent } from 'react';
+import { useRef, type PointerEvent } from 'react';
 import { engine } from '../audio/engine';
 import { getModule } from '../audio/modules';
-import type { ParamValue, ParamValues } from '../audio/types';
-import { controlParams } from '../audio/util';
+import type { ModuleDefinition, ParamValue, ParamValues } from '../audio/types';
+import { num } from '../audio/util';
 import { Keyboard } from '../ui/Keyboard';
-import { ParamControl } from '../ui/ParamControl';
+import { Knob, formatParam, type LiveState } from '../ui/Knob';
 import { SequencerGrid } from '../ui/SequencerGrid';
-import { Scope } from '../ui/Scope';
+import { COLORS, formatDb, latest, levels, meterUnit, mix, useFrame } from '../ui/signal';
 import { useEngineStatus, usePreviewing } from '../ui/useEngine';
-import { getModuleLayout, PORT_RADIUS } from './layout';
+import { DELAY_FEEDBACK_WARNING, Viz } from '../ui/Viz';
+import { useModuleConnections, type InputConnection } from './connections';
+import { getModuleLayout, HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type RowLayout } from './layout';
 import { Port } from './Port';
-
 declare module 'tldraw' {
   export interface TLGlobalShapePropsMap {
     module: { moduleType: string; params: ParamValues };
@@ -89,7 +91,7 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
   getIndicatorPath(shape: ModuleShape) {
     const path = new Path2D();
     const { width, height } = getModuleLayout(shape.props.moduleType);
-    path.roundRect(0, 0, width, height, 10);
+    path.rect(0, 0, width, height);
     return path;
   }
 }
@@ -100,6 +102,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   const layout = getModuleLayout(shape.props.moduleType);
   const selected = useValue('only selected', () => editor.getOnlySelectedShapeId() === shape.id, [editor, shape.id]);
   const previewing = usePreviewing() === shape.id;
+  const connections = useModuleConnections(editor, shape.id);
   useEngineStatus(); // re-render once the engine (and its analysers) exist
 
   if (!def) {
@@ -110,6 +113,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
     );
   }
 
+  const params = shape.props.params;
   // Read the latest params rather than this render's, so rapid edits (e.g.
   // painting sequencer steps) don't overwrite each other.
   const setParam = (id: string, value: ParamValue) => {
@@ -123,7 +127,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   // happens in the capture phase, before controls (e.g. keys) handle the event.
   const controlProps = {
     onPointerDownCapture: () => {
-      // One undo step per gesture, e.g. a whole slider drag.
+      // One undo step per gesture, e.g. a whole knob drag.
       editor.markHistoryStoppingPoint('edit module');
       if (editor.getOnlySelectedShapeId() !== shape.id) editor.select(shape.id);
     },
@@ -135,59 +139,219 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
     },
   };
 
-  const rows = Math.max(def.inputs.length, def.outputs.length);
-  const params = controlParams(def);
+  const warn = isWarning(def, params);
+  const { band } = layout;
 
   return (
     <HTMLContainer
-      className={`module cat-${def.category} ${selected ? 'selected' : ''}`}
+      className={`module ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <header title={def.description}>
-        <span>{def.label}</span>
-        {previewing && <span className="badge">preview</span>}
-      </header>
-      {rows > 0 && (
-        <div className="ports" style={{ height: `calc(${rows} * var(--port-row) + 2 * var(--ports-pad))` }}>
-          {Array.from({ length: rows }, (_, i) => (
-            <div className="port-row" key={i}>
-              <span className={`port-label ${def.inputs[i]?.modulation ? 'mod' : ''}`}>{def.inputs[i]?.label}</span>
-              <span className="port-label">{def.outputs[i]?.label}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {layout.body === 'keyboard' && (
-        <div className="interactive" {...controlProps}>
-          <Keyboard nodeId={shape.id} octave={Number(shape.props.params.octave)} listen={selected} />
-        </div>
-      )}
-      {layout.body === 'sequencer' && (
-        <div className="interactive" {...controlProps}>
-          <SequencerGrid
-            nodeId={shape.id}
-            pattern={String(shape.props.params.pattern ?? '')}
-            octave={Number(shape.props.params.octave)}
-            onChange={(pattern) => setParam('pattern', pattern)}
-          />
-        </div>
-      )}
-      {params.length > 0 && (
-        <div className="params interactive" {...controlProps}>
-          {params.map((spec) => (
-            <ParamControl
-              key={spec.id}
-              spec={spec}
-              value={shape.props.params[spec.id] ?? spec.default}
-              onChange={(value) => setParam(spec.id, value)}
+      <ModuleHeader def={def} nodeId={shape.id} params={params} previewing={previewing} warn={warn} />
+      <div className="knob-column interactive" {...controlProps}>
+        {layout.rows.map((row) => (
+          <div className="row" key={row.id} style={{ top: row.y - KNOB_Y - HEADER_HEIGHT, height: ROW_HEIGHT }}>
+            <RowControl
+              row={row}
+              nodeId={shape.id}
+              params={params}
+              connection={row.port ? connections.inputs[row.port.id]?.[0] : undefined}
+              warn={warn && row.param?.id === 'feedback'}
+              setParam={setParam}
             />
-          ))}
-        </div>
-      )}
-      {layout.hasScope && <Scope analyser={engine.getAnalyser(shape.id)} />}
-      {[...def.inputs, ...def.outputs].map((port) => (
-        <Port key={port.id} shapeId={shape.id} moduleType={def.type} port={port} />
+          </div>
+        ))}
+      </div>
+      <div className="band" style={{ left: band.x, top: band.y, width: band.width, height: band.height }}>
+        {band.kind === 'keyboard' ? (
+          <div className="interactive band-ui" {...controlProps}>
+            <Keyboard nodeId={shape.id} octave={Number(params.octave)} listen={selected} />
+          </div>
+        ) : band.kind === 'sequencer' ? (
+          <div className="interactive band-ui" {...controlProps}>
+            <SequencerGrid
+              nodeId={shape.id}
+              pattern={String(params.pattern ?? '')}
+              octave={Number(params.octave)}
+              onChange={(pattern) => setParam('pattern', pattern)}
+            />
+          </div>
+        ) : (
+          <Viz kind={band.kind} nodeId={shape.id} moduleType={def.type} params={params} width={band.width} height={band.height} />
+        )}
+      </div>
+      {def.inputs.map((port) => {
+        const conns = connections.inputs[port.id] ?? [];
+        return (
+          <Port
+            key={port.id}
+            shapeId={shape.id}
+            moduleType={def.type}
+            port={port}
+            patched={conns.length > 0}
+            selected={conns.some((c) => c.selected)}
+          />
+        );
+      })}
+      {def.outputs.map((port) => (
+        <Port
+          key={port.id}
+          shapeId={shape.id}
+          moduleType={def.type}
+          port={port}
+          fanout={connections.fanout[port.id]}
+          selected={connections.selectedOutputs.includes(port.id)}
+        />
       ))}
     </HTMLContainer>
   );
 }
+
+/** Values that make a module ring, clip or run away get flagged in amber. */
+function isWarning(def: ModuleDefinition, params: ParamValues) {
+  return def.type === 'delay' && num(params.feedback) >= DELAY_FEEDBACK_WARNING;
+}
+
+/** Status light, name, and one live readout. */
+function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; previewing: boolean; warn: boolean }) {
+  const led = useRef<HTMLSpanElement>(null);
+  const text = useRef<HTMLSpanElement>(null);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+
+  useFrame(() => {
+    const analyser = engine.getAnalyser(nodeId);
+    const status = engine.getStatus(nodeId);
+    let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
+    if (def.type === 'sequencer') activity = status?.playing ? 1 : 0;
+    if (led.current) led.current.style.background = warn ? COLORS.warning : mix('#3A424C', COLORS.bright, activity * 1.4);
+    const value = readout(def, paramsRef.current, nodeId, analyser);
+    if (text.current && text.current.textContent !== value) text.current.textContent = value;
+  });
+
+  return (
+    <header title={def.description}>
+      <span className="led" ref={led} />
+      <span className="title">{def.label}</span>
+      {previewing && <span className="badge">SOLO</span>}
+      <span className="readout" ref={text} />
+    </header>
+  );
+}
+
+function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analyser: AnalyserNode | null): string {
+  const spec = (id: string) => def.params.find((s) => s.id === id);
+  const fmt = (id: string, value = p[id]) => {
+    const s = spec(id);
+    return s && s.type !== 'data' ? formatParam(s, value) : String(value);
+  };
+  switch (def.type) {
+    case 'oscillator': {
+      const f = engine.getStatus(nodeId)?.values?.frequency ?? num(p.frequency);
+      return fmt('frequency', f);
+    }
+    case 'noise': return fmt('color');
+    case 'lfo': return fmt('rate');
+    case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
+    case 'filter': return `fc ${fmt('cutoff')}`;
+    case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
+    case 'delay': return `FDBK ${num(p.feedback).toFixed(2)}`;
+    case 'output': return analyser ? `pk ${formatDb(levels(analyser).peak)}` : '—';
+    case 'keys': return `C${p.octave}`;
+    case 'sequencer': {
+      const s = engine.getStatus(nodeId);
+      return s?.playing && s.step !== undefined ? `STEP ${s.step + 1}/16` : 'STOPPED';
+    }
+  }
+  return '';
+}
+
+/**
+ * One row of the knob column. With a parameter it's a knob; a patched cable
+ * then acts on it, shown live on the knob. Gate inputs show a light instead,
+ * and audio inputs without a parameter show their incoming level.
+ */
+function RowControl({
+  row,
+  nodeId,
+  params,
+  connection,
+  warn,
+  setParam,
+}: {
+  row: RowLayout;
+  nodeId: TLShapeId;
+  params: ParamValues;
+  connection?: InputConnection;
+  warn: boolean;
+  setParam(id: string, value: ParamValue): void;
+}) {
+  const { port, param, depth } = row;
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const label = (param && port?.param ? param.label : row.label).toUpperCase();
+
+  if (port?.kind === 'note' && !param) return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} />;
+
+  let live: (() => LiveState | null) | undefined;
+  if (connection && port) {
+    const source = connection.sourceId;
+    if (port.kind === 'note' && param) {
+      live = () => {
+        const v = engine.getStatus(nodeId)?.values?.[param.id];
+        return v === undefined ? null : { value: v };
+      };
+    } else if (port.modulation && param?.type === 'number' && depth) {
+      live = () => {
+        const a = engine.getAnalyser(source);
+        const p = paramsRef.current;
+        const v = num(p[param.id]) + num(p[depth.id]) * (a ? latest(a) : 0);
+        return { value: Math.min(param.max, Math.max(param.min, v)) };
+      };
+    } else if (port.modulation) {
+      live = () => {
+        const a = engine.getAnalyser(source);
+        const range = param?.type === 'number' ? param.max - param.min : 1;
+        return { meter: a ? Math.min(1, Math.abs(latest(a)) / range) : 0 };
+      };
+    } else {
+      live = () => {
+        const a = engine.getAnalyser(source);
+        const rms = a ? levels(a).rms : 0;
+        return { meter: meterUnit(rms), text: param ? undefined : formatDb(rms) };
+      };
+    }
+  }
+
+  return (
+    <Knob
+      label={label}
+      param={param}
+      value={param ? params[param.id] ?? param.default : undefined}
+      onChange={param ? (v) => setParam(param.id, v) : undefined}
+      depth={
+        depth && connection
+          ? { spec: depth, value: num(params[depth.id] ?? depth.default), onChange: (v) => setParam(depth.id, v) }
+          : undefined
+      }
+      live={live ?? (param ? undefined : () => ({ text: '—' }))}
+      selected={connection?.selected}
+      warn={warn}
+    />
+  );
+}
+
+function GateLight({ nodeId, port, label, patched }: { nodeId: string; port: string; label: string; patched: boolean }) {
+  const light = useRef<HTMLSpanElement>(null);
+  useFrame(() => {
+    if (light.current) light.current.classList.toggle('on', engine.isGateOpen(nodeId, port));
+  }, patched);
+  return (
+    <div className="knob gate">
+      <span className="gate-light" ref={light} />
+      <span className="knob-label">{label}</span>
+      <span className="knob-value">{patched ? 'NOTES' : '—'}</span>
+    </div>
+  );
+}
+

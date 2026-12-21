@@ -6,7 +6,7 @@ export const output: ModuleDefinition = {
   label: 'Output',
   category: 'output',
   description: 'Whatever is wired here is what plays.',
-  inputs: [{ id: 'in', label: 'In', kind: 'audio' }],
+  inputs: [{ id: 'in', label: 'In', kind: 'audio', param: 'volume' }],
   outputs: [],
   params: [{ id: 'volume', label: 'Volume', type: 'number', min: 0, max: 1, default: 0.8 }],
   create({ ctx, destination }, p) {

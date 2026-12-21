@@ -26,14 +26,14 @@ export function createDemoPatch(editor: Editor) {
   };
 
   editor.run(() => {
-    module('seq', 'sequencer', -140, -220);
-    module('keys', 'keys', 40, 260);
-    module('osc', 'oscillator', 340, 0);
-    module('lfo', 'lfo', 340, 420, { rate: 0.5, depth: 0.6 });
-    module('env', 'envelope', 680, 420);
-    module('filter', 'filter', 680, 0, { cutoff: 900, resonance: 6, modDepth: 600 });
-    module('amp', 'amp', 1020, 160, { level: 0 });
-    module('out', 'output', 1340, 180);
+    module('seq', 'sequencer', -560, -300);
+    module('keys', 'keys', -400, -20);
+    module('lfo', 'lfo', -350, 150, { rate: 0.5, depth: 0.6 });
+    module('osc', 'oscillator', 0, -200);
+    module('env', 'envelope', 0, 120);
+    module('filter', 'filter', 380, -200, { cutoff: 900, resonance: 6, modDepth: 600 });
+    module('amp', 'amp', 760, -120, { level: 0 });
+    module('out', 'output', 1120, -120);
 
     wire('seq', 'notes', 'osc', 'pitch');
     wire('seq', 'notes', 'env', 'gate');

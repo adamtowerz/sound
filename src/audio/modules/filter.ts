@@ -8,7 +8,7 @@ export const filter: ModuleDefinition = {
   description: 'Resonant filter. The cutoff input adds ±mod depth Hz to the cutoff.',
   inputs: [
     { id: 'in', label: 'In', kind: 'audio' },
-    { id: 'cutoff', label: 'Cutoff', kind: 'audio', modulation: true },
+    { id: 'cutoff', label: 'Cutoff', kind: 'audio', modulation: true, param: 'cutoff', depthParam: 'modDepth' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
   params: [
@@ -36,6 +36,9 @@ export const filter: ModuleDefinition = {
           case 'resonance': glide(biquad.Q, num(value), ctx); break;
           case 'modDepth': glide(mod.gain, num(value), ctx); break;
         }
+      },
+      getResponse(frequencies, magnitude) {
+        biquad.getFrequencyResponse(frequencies, magnitude, new Float32Array(frequencies.length));
       },
       dispose() {
         biquad.disconnect();

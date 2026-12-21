@@ -23,15 +23,23 @@ passed to `<Tldraw licenseKey=…>`.
 
 - **Add modules** from the palette: click to drop one at the centre of the view,
   or drag it onto the canvas.
-- **Wire** by dragging from a port to a port of the opposite direction (outputs
-  on the right, inputs on the left). Teal ports carry audio; amber square ports
-  carry note events. Only matching kinds connect. Drag a wire's end to move it,
-  or off a port to remove it. Inputs marked `∿` modulate a parameter (e.g. an
-  LFO into a filter's cutoff).
+- **Read a module** as one box: a header (status light, name, one live
+  readout), a knob column on the left, and a live picture of what the module
+  is doing filling the rest. Every input and every parameter is a row in the
+  knob column: a socket on the left edge, a knob, and its live value.
+- **Wire** by dragging from a socket to one of the opposite direction (outputs
+  on the right edge, inputs on the left). Plug shapes tell signal types apart:
+  ● audio, ○ modulation, ■ notes. Only matching kinds connect. Drag a wire's
+  end to move it, or off a socket to remove it.
+- **Turn knobs** by dragging vertically (Shift for fine control); double-click
+  to reset; click an option knob to step through its options. A patched cable
+  acts on top of its row's knob: the knob still sets the base value, a dot
+  shows the live result, and for inputs with a depth (e.g. filter cutoff) the
+  outer ring shows the modulation range. Drag the ring to change the depth.
 - **Navigate** with two-finger scroll to pan and pinch to zoom.
 - Undo/redo, copy/paste, duplicate and multi-select come from tldraw. Its
   drawing tools, shape styles and media pasting are switched off
-  (`src/canvas/restrictTldraw.ts`). Double-click a slider's row to reset it.
+  (`src/canvas/restrictTldraw.ts`).
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
 - **Sequence** a melody with the Sequencer: click or drag on its grid to place
@@ -54,9 +62,10 @@ src/
     WireShapeUtil   A `wire` shape: bezier between two ports, draggable ends
     WireBindingUtil Binds each wire end to a port on a module
     PointingPort    Select-tool state for dragging a new wire out of a port
-    layout.ts       Fixed module layout, so port positions are computable
+    layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
+    connections.ts  What's plugged into a module, for its sockets, knobs and jacks
     syncEngine.ts   Feeds the document and selection into the engine
-  ui/               Palette, parameter controls, keyboard, scope
+  ui/               Palette, knobs, data-band visualizations, keyboard, sequencer grid
 ```
 
 **The document is the patch.** Modules are tldraw shapes whose props hold the
@@ -75,6 +84,18 @@ nothing audio-wise.
 **Module layout is computed, not measured.** tldraw needs a shape's geometry
 synchronously, so module sections have fixed heights (`canvas/layout.ts`,
 mirrored in `styles.css`) and port positions follow from the definition.
+
+**Inputs and parameters are one concept.** An input can name the parameter it
+drives (`PortSpec.param`) and, for modulation, the parameter that scales it
+(`depthParam`). Layout turns each input into a row with that parameter's knob,
+then gives every remaining parameter a knob-only row. Today only inputs the
+engine already wires up are patchable (filter cutoff, oscillator FM, amp CV,
+output level); other parameters show a knob without a socket.
+
+**Grey until it matters.** The visual language (`styles.css`, and `COLORS` in
+`ui/signal.ts` for canvas-drawn UI) is neutral greys; colour is reserved for
+the selection (blue) and for problems (amber warnings, red clipping). Signal
+type is shown by plug shape and wire stroke, never by colour.
 
 **Modules are data-driven.** A `ModuleDefinition` declares its ports and
 parameters and has a `create()` returning a `ModuleInstance` (its input/output

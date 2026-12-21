@@ -1,21 +1,36 @@
+/*
+ * Design language v0.1, "Telemetry, tuned": grey until it matters. Colour is
+ * reserved for attention: one selection accent and one warning amber (plus red
+ * for clipping). Signal type is told by plug shape and stroke, not colour.
+ * Canvas-drawn UI uses the same tokens from src/ui/signal.ts (COLORS).
+ */
+@import '@fontsource/barlow-condensed/500.css';
+@import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/roboto-mono/400.css';
+@import '@fontsource/roboto-mono/500.css';
+
 :root {
-  --bg: #0f1115;
-  --panel: #181b22;
-  --panel-2: #20242d;
-  --border: #2c313c;
-  --text: #e6e8ec;
-  --muted: #8b92a0;
-  --audio: #5eead4;
-  --note: #fbbf24;
-  --cat-source: #60a5fa;
-  --cat-modulator: #c084fc;
-  --cat-processor: #34d399;
-  --cat-control: #fbbf24;
-  --cat-output: #f87171;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --canvas: #14171b;
+  --panel: #1a1e23;
+  --node: #1c2026;
+  --node-header: #20252c;
+  --band: #181c21;
+  --line: #2c323a;
+  --face: #23282f;
+  --cable: #59636f;
+  --cable-hot: #b4bdc7;
+  --dim: #6b7580;
+  --text: #a7b0ba;
+  --bright: #e6eaee;
+  --selection: #4aa8ff;
+  --warning: #ffb020;
+  --alarm: #ff4d4f;
+  --label-font: 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;
+  --mono-font: 'Roboto Mono', ui-monospace, monospace;
+  font-family: var(--label-font);
   font-size: 13px;
   color: var(--text);
-  background: var(--bg);
+  background: var(--canvas);
   color-scheme: dark;
 }
 
@@ -38,29 +53,36 @@ body,
   inset: 0;
 }
 
+.tl-container.tl-theme__dark {
+  --color-background: var(--canvas);
+}
+
+.tl-background {
+  background: var(--canvas);
+}
+
 /* Palette */
 .palette {
   position: absolute;
   top: 56px;
   left: 8px;
-  width: 140px;
+  width: 132px;
   max-height: calc(100% - 140px);
   overflow-y: auto;
-  padding: 10px;
+  padding: 8px;
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
   pointer-events: all;
   z-index: var(--tl-layer-panels, 300);
 }
 
 .palette h3 {
-  margin: 8px 0 6px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  margin: 10px 0 4px;
+  font: 600 10px var(--label-font);
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .palette h3:first-child {
@@ -70,212 +92,306 @@ body,
 .palette-item {
   display: block;
   width: 100%;
-  margin-bottom: 4px;
-  padding: 6px 8px;
+  margin-bottom: 3px;
+  padding: 5px 8px;
   text-align: left;
-  font: inherit;
+  font: 600 12px var(--label-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--cat);
-  border-radius: 6px;
+  background: var(--node);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: grab;
   touch-action: none;
 }
 
 .palette-item:hover {
-  background: #272c37;
+  color: var(--bright);
+  border-color: #4a535e;
 }
 
-/* Category colour shared by palette items and modules */
-.cat-source { --cat: var(--cat-source); }
-.cat-modulator { --cat: var(--cat-modulator); }
-.cat-processor { --cat: var(--cat-processor); }
-.cat-control { --cat: var(--cat-control); }
-.cat-output { --cat: var(--cat-output); }
-
-/* Modules. Section heights must match src/canvas/layout.ts. */
+/*
+ * Modules: one box. Header across the full width; below it the knob column
+ * (left) and the full-bleed data band. Sizes must match src/canvas/layout.ts.
+ */
 .module {
-  --header: 34px;
-  --port-row: 22px;
-  --ports-pad: 4px;
-  --param-row: 26px;
-  --params-pad: 8px;
-  display: flex;
-  flex-direction: column;
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  font-size: 13px;
+  --header: 26px;
+  --knob-column: 54px;
+  position: relative;
+  font-family: var(--label-font);
   color: var(--text);
-  background: var(--panel);
-  border-radius: 10px;
-  box-shadow: inset 0 0 0 1px var(--border), 0 6px 20px rgb(0 0 0 / 0.35);
+  background: var(--node);
+  box-shadow: inset 0 0 0 1px var(--line), 0 6px 18px rgb(0 0 0 / 0.35);
 }
 
 .module.selected {
-  box-shadow: inset 0 0 0 1px var(--cat), 0 0 0 1px var(--cat), 0 6px 20px rgb(0 0 0 / 0.35);
+  box-shadow: inset 0 0 0 1px var(--selection), 0 6px 18px rgb(0 0 0 / 0.35);
+}
+
+.module.warn {
+  box-shadow: inset 0 0 0 1px var(--warning), 0 6px 18px rgb(0 0 0 / 0.35);
 }
 
 .module > header {
-  flex: none;
+  position: absolute;
+  inset: 1px 1px auto 1px;
+  height: calc(var(--header) - 1px);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: var(--header);
-  padding: 0 10px;
-  font-weight: 600;
-  border-top: 3px solid var(--cat);
-  border-bottom: 1px solid var(--border);
-  border-radius: 10px 10px 0 0;
+  gap: 7px;
+  padding: 0 8px 0 9px;
+  background: var(--node-header);
+  border-bottom: 1px solid var(--line);
+}
+
+.led {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3a424c;
+}
+
+.module > header .title {
+  font: 600 13px var(--label-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bright);
+}
+
+.module > header .readout {
+  margin-left: auto;
+  font: 400 10px var(--mono-font);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.module.warn > header .readout {
+  color: var(--warning);
 }
 
 .badge {
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--audio);
-  border-radius: 999px;
+  padding: 0 5px;
+  font: 500 9px var(--mono-font);
+  letter-spacing: 0.06em;
+  color: var(--bright);
+  border: 1px solid #4a535e;
+  border-radius: 2px;
 }
 
-.ports {
-  flex: none;
-  padding: var(--ports-pad) 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.port-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: var(--port-row);
-  padding: 0 12px;
-  color: var(--muted);
-}
-
-.port-label.mod::after {
-  content: ' ∿';
-  opacity: 0.6;
-}
-
-.port-dot {
+.knob-column {
   position: absolute;
-  width: 12px;
-  height: 12px;
-  margin: -6px 0 0 -6px;
-  border: 2px solid var(--panel);
+  top: var(--header);
+  left: 1px;
+  bottom: 1px;
+  width: calc(var(--knob-column) - 1px);
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+
+.knob-column .row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.knob {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-left: 6px;
+  user-select: none;
+}
+
+.knob canvas {
+  display: block;
+  margin-bottom: -4px;
+}
+
+.knob-dial {
+  cursor: ns-resize;
+}
+
+.knob-label {
+  font: 600 9px var(--label-font);
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  line-height: 11px;
+}
+
+.knob-value {
+  font: 400 9px var(--mono-font);
+  color: var(--text);
+  line-height: 11px;
+  white-space: nowrap;
+}
+
+.knob.selected .knob-label,
+.knob.selected .knob-value {
+  color: var(--selection);
+}
+
+.knob.warn .knob-value {
+  color: var(--warning);
+}
+
+.knob.gate {
+  padding-top: 12px;
+}
+
+.gate-light {
+  width: 10px;
+  height: 10px;
+  margin-bottom: 8px;
   border-radius: 50%;
-  background: var(--audio);
+  background: #2a3038;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.gate-light.on {
+  background: var(--bright);
+}
+
+.band {
+  position: absolute;
+  overflow: hidden;
+  background: var(--band);
+}
+
+.band .viz {
+  display: block;
+}
+
+.band-ui {
+  width: 100%;
+  height: 100%;
+}
+
+/* Sockets and jacks. Inputs on the left edge, outputs on the right. */
+.port {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  border-radius: 50%;
+  background: var(--canvas);
+  box-shadow: 0 0 0 1.3px #3a424c;
   cursor: crosshair;
   transition: transform 0.08s;
 }
 
-.port-dot.kind-note {
-  background: var(--note);
-  border-radius: 3px;
+.port-out {
+  box-shadow: 0 0 0 1.3px var(--dim);
 }
 
-.port-dot.port-eligible {
-  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.6);
+.port-out::after {
+  content: '';
+  position: absolute;
+  inset: 2.5px;
+  border-radius: 50%;
+  background: var(--text);
 }
 
-.port-dot.port-hinting {
+/* Patched inputs show the typed plug: ● audio, ○ CV, ■ gate. */
+.port-in.patched {
+  background: #8a94a0;
+  box-shadow: none;
+}
+
+.port-in.patched.plug-cv {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1.6px #8a94a0;
+}
+
+.port-in.patched.plug-gate {
+  border-radius: 1px;
+}
+
+.port-in.patched.selected {
+  background: var(--selection);
+}
+
+.port-in.patched.plug-cv.selected {
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1.6px var(--selection);
+}
+
+.port-label {
+  position: absolute;
+  padding: 0 2px;
+  font: 600 9px var(--label-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--dim);
+  background: rgb(20 23 27 / 0.85);
+  pointer-events: none;
+}
+
+.port-label.selected {
+  color: var(--selection);
+}
+
+.port.port-eligible {
+  box-shadow: 0 0 0 1.5px var(--bright);
+}
+
+.port.port-hinting {
   transform: scale(1.5);
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: 0 0 0 1.5px var(--selection);
 }
 
-.port-dot.port-ineligible {
+.port.port-ineligible {
   opacity: 0.25;
 }
 
 /* tldraw shapes ignore the pointer by default; controls and ports opt in while idle. */
 .tl-container[data-state='select.idle'] .module .interactive,
-.tl-container[data-state='select.idle'] .module .port-dot {
+.tl-container[data-state='select.idle'] .module .port {
   pointer-events: all;
 }
 
+/* Cables: casing in the canvas colour under a grey core. */
 .wire path {
   fill: none;
-  stroke-width: 2px;
+  stroke-linecap: round;
 }
 
-.wire.kind-audio path {
-  stroke: var(--audio);
+.wire .wire-casing {
+  stroke: var(--canvas);
+  stroke-width: 5.4px;
 }
 
-.wire.kind-note path {
-  stroke: var(--note);
-  stroke-dasharray: 6 4;
+.wire .wire-core {
+  stroke: var(--cable);
+  stroke-width: 1.5px;
 }
 
-.params {
-  flex: none;
-  padding: var(--params-pad) 10px;
+.wire.plug-audio .wire-casing {
+  stroke-width: 6px;
 }
 
-.param {
-  display: grid;
-  grid-template-columns: 58px 1fr 62px;
-  align-items: center;
-  gap: 6px;
-  height: var(--param-row);
+.wire.plug-audio .wire-core {
+  stroke-width: 2.2px;
 }
 
-.param-label {
-  color: var(--muted);
-  font-size: 12px;
-  user-select: none;
+.wire.plug-gate .wire-core {
+  stroke-dasharray: 5 3;
+  stroke: #7d8894;
 }
 
-.param-value {
-  font-variant-numeric: tabular-nums;
-  font-size: 11px;
-  text-align: right;
-  user-select: none;
-}
-
-.param input[type='range'] {
-  width: 100%;
-  accent-color: var(--cat);
-}
-
-.segmented {
-  grid-column: 2 / 4;
-  display: flex;
-  gap: 2px;
-}
-
-.segmented button {
-  flex: 1;
-  padding: 3px 0;
-  font: inherit;
-  font-size: 11px;
-  color: var(--muted);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.segmented button.active {
-  color: var(--bg);
-  background: var(--cat);
-  border-color: var(--cat);
-}
-
-.scope {
-  flex: none;
-  display: block;
-  margin: 0 10px 10px;
-  background: #0b0d10;
-  border-radius: 6px;
+.wire.selected .wire-core {
+  stroke: var(--selection);
 }
 
 /* Keyboard */
 .keyboard {
   position: relative;
-  height: 64px;
-  margin: 8px 10px 0;
-  flex: none;
+  height: calc(100% - 16px);
+  margin: 8px;
   user-select: none;
   touch-action: none;
 }
@@ -283,25 +399,28 @@ body,
 .key {
   position: absolute;
   top: 0;
-  border-radius: 0 0 3px 3px;
   cursor: pointer;
 }
 
 .key.white {
   height: 100%;
-  background: #e8e8e8;
-  border: 1px solid #555;
+  background: #b4bdc7;
+  border: 1px solid var(--canvas);
 }
 
 .key.black {
   z-index: 1;
   height: 60%;
-  background: #222;
-  border: 1px solid #000;
+  background: #262b32;
+  border: 1px solid var(--canvas);
 }
 
 .key.down {
-  background: var(--note);
+  background: var(--bright);
+}
+
+.key.black.down {
+  background: var(--text);
 }
 
 /* Audio state */
@@ -315,47 +434,51 @@ body,
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background: rgb(10 12 16 / 0.7);
+  background: rgb(14 16 19 / 0.75);
   backdrop-filter: blur(3px);
 }
 
 .start-button {
-  padding: 14px 32px;
-  font: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--audio);
+  padding: 12px 28px;
+  font: 600 15px var(--label-font);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--canvas);
+  background: var(--bright);
   border: none;
-  border-radius: 999px;
+  border-radius: 2px;
   cursor: pointer;
 }
 
 .hint {
-  color: var(--muted);
+  font: 400 12px var(--mono-font);
+  color: var(--dim);
 }
 
 .audio-toggle {
   margin: 8px;
-  padding: 6px 12px;
-  font: inherit;
-  color: var(--muted);
+  padding: 5px 12px;
+  font: 500 11px var(--mono-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
   background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: pointer;
   pointer-events: all;
 }
 
 .audio-toggle.on {
-  color: var(--audio);
+  color: var(--bright);
+  border-color: #4a535e;
 }
 
 /* Sequencer. Heights must match the SEQUENCER_* constants in src/canvas/layout.ts. */
 .sequencer {
   display: flex;
   flex-direction: column;
-  padding: 8px 10px;
+  padding: 8px;
   user-select: none;
 }
 
@@ -368,19 +491,20 @@ body,
 
 .transport-button {
   padding: 0 12px;
-  font: inherit;
-  font-size: 12px;
+  font: 600 11px var(--label-font);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: var(--node);
+  border: 1px solid var(--line);
+  border-radius: 2px;
   cursor: pointer;
 }
 
 .transport-button.playing {
-  color: var(--bg);
-  background: var(--note);
-  border-color: var(--note);
+  color: var(--canvas);
+  background: var(--bright);
+  border-color: var(--bright);
 }
 
 .transport-button:disabled {
@@ -401,20 +525,19 @@ body,
 }
 
 .sequencer-note {
-  font-size: 8px;
+  font: 400 8px var(--mono-font);
   line-height: 12px;
-  color: var(--muted);
+  color: var(--dim);
 }
 
 .sequencer-cell {
   margin: 0 1px 1px 0;
-  background: #20242d;
-  border-radius: 2px;
+  background: #20252c;
   cursor: pointer;
 }
 
 .sequencer-row.black .sequencer-cell {
-  background: #191c23;
+  background: #1b1f25;
 }
 
 .sequencer-cell.beat {
@@ -422,13 +545,13 @@ body,
 }
 
 .sequencer-cell.playhead {
-  background: #2f3542;
+  background: #2f3540;
 }
 
 .sequencer-cell.on {
-  background: var(--note);
+  background: var(--text);
 }
 
 .sequencer-cell.on.playhead {
-  background: #fde68a;
+  background: var(--bright);
 }

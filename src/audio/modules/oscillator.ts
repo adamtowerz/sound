@@ -9,8 +9,8 @@ export const oscillator: ModuleDefinition = {
   category: 'source',
   description: 'Periodic waveform. Follows notes arriving on its pitch input.',
   inputs: [
-    { id: 'pitch', label: 'Pitch', kind: 'note' },
-    { id: 'fm', label: 'FM', kind: 'audio', modulation: true },
+    { id: 'pitch', label: 'Pitch', kind: 'note', param: 'frequency' },
+    { id: 'fm', label: 'FM', kind: 'audio', modulation: true, param: 'fmAmount' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
   params: [
@@ -43,6 +43,9 @@ export const oscillator: ModuleDefinition = {
           case 'fmAmount': glide(fm.gain, num(value), ctx); break;
           case 'level': glide(out.gain, num(value), ctx); break;
         }
+      },
+      getStatus() {
+        return { values: { frequency: osc.frequency.value } };
       },
       onEvent(port, event) {
         if (port === 'pitch' && event.type === 'noteOn') {
