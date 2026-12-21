@@ -1,0 +1,11 @@
+# Lucet's settings for this project. Agents can read the `lucet-toml` skill
+# for every key: setup scripts, ports, run commands and more.
+
+# Agents work on the Mac in a sandbox limited to their worktree.
+[worktree]
+isolation = "macos-sandbox"
+
+# `gh` works as you inside the sandbox, so agents can create the GitHub
+# repository, push, and open pull requests.
+[sandbox]
+gh = true
