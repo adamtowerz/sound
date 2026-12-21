@@ -3,6 +3,7 @@ import { eventRanks } from './graph';
 import { arranger } from './modules/arranger';
 import { clock } from './modules/clock';
 import { rate } from './modules/rate';
+import { valve } from './modules/valve';
 import { sequencer } from './modules/sequencer';
 import { formatPattern, parsePattern, STEPS, toggleNote } from './pattern';
 import type { ModuleDefinition, ModuleEvent, ModuleInstance, NoteEvent } from './types';
@@ -93,49 +94,38 @@ describe('sequencer', () => {
 
 describe('arranger', () => {
   const ctx = { currentTime: 0 };
-  /** Plays `n` bars of 16 CLK ticks, 0.1 s apart, with a STEP at the start of each. */
+  /** Plays `n` bars of 16 CLK ticks, 0.1 s apart. */
   const bars = (m: ModuleInstance, n: number) => {
-    m.setPatched!(new Set(['clock', 'step']));
-    for (let i = 0; i < 16 * n; i++) {
-      if (i % 16 === 0) tick(m, i * 0.1, 'step');
-      tick(m, i * 0.1);
-    }
+    for (let i = 0; i < 16 * n; i++) tick(m, i * 0.1);
   };
-  /** Which output each CLK tick went to, one entry per bar. */
+  /** Which outputs the ticks went to, one entry per bar. */
   const lanesPerBar = (out: { port: string; event: ModuleEvent }[], n: number) =>
     Array.from({ length: n }, (_, bar) => {
       const ticks = out.filter((o) => o.event.type === 'trigger' && Math.floor(Math.round(o.event.time * 10) / 16) === bar);
       return [...new Set(ticks.map((o) => o.port))].join('') || '-';
     }).join(' ');
 
-  it('routes each step’s ticks to every lane in it: one, several, or none', () => {
+  it('passes its clock to every lane in the current step: one, several, or none', () => {
     const arr = make(arranger, ctx, { sequence: '0,0+1,,3', length: 4 });
     bars(arr.instance, 6);
     expect(lanesPerBar(arr.out, 6)).toBe('a ab - d a ab');
+    // Every tick of a step reaches its lanes, not just the first.
+    expect(arr.out.filter((o) => o.port === 'a' && o.event.type === 'trigger')).toHaveLength(16 * 4);
   });
 
-  it('loops at LENGTH, so trailing silent steps are part of the song', () => {
-    const arr = make(arranger, ctx, { sequence: '0', length: 3 });
-    bars(arr.instance, 6);
-    expect(lanesPerBar(arr.out, 6)).toBe('a - - a - -');
+  it('makes each step STEP LENGTH ticks long, and loops at LENGTH', () => {
+    const arr = make(arranger, ctx, { sequence: '0,1', length: 3, stepLength: 4 });
+    for (let i = 0; i < 12; i++) tick(arr.instance, i);
+    expect(arr.out.filter((o) => o.event.type === 'trigger').map((o) => o.port).join('')).toBe('aaaabbbb');
   });
 
-  it('with nothing in STEP, takes a step on every CLK tick', () => {
-    const arr = make(arranger, ctx, { sequence: '0,1,,2', length: 4 });
-    for (let i = 0; i < 6; i++) tick(arr.instance, i);
-    expect(arr.out.filter((o) => o.event.type === 'trigger').map((o) => o.port)).toEqual(['a', 'b', 'c', 'a', 'b']);
-  });
-
-  it('starts over on a reset, arriving on CLK, STEP or RESET, and passes it down every lane', () => {
-    for (const port of ['clock', 'step', 'reset']) {
-      const arr = make(arranger, ctx, { sequence: '1,0', length: 2, entry: 'resume' });
-      bars(arr.instance, 2);
-      arr.out.length = 0;
-      arr.instance.onEvent!(port, { type: 'reset', time: 5 });
-      tick(arr.instance, 5, 'step');
-      tick(arr.instance, 5);
-      expect(arr.out.map((o) => `${o.port}:${o.event.type}`)).toEqual(['a:reset', 'b:reset', 'c:reset', 'd:reset', 'b:trigger']);
-    }
+  it('starts over on a reset with the ticks, and passes it down every lane', () => {
+    const arr = make(arranger, ctx, { sequence: '1,0', length: 2, entry: 'resume' });
+    bars(arr.instance, 2);
+    arr.out.length = 0;
+    arr.instance.onEvent!('clock', { type: 'reset', time: 5 });
+    tick(arr.instance, 5);
+    expect(arr.out.map((o) => `${o.port}:${o.event.type}`)).toEqual(['a:reset', 'b:reset', 'c:reset', 'd:reset', 'b:trigger']);
   });
 
   it('on switch, restarts a sequencer coming back in, or lets it resume', () => {
@@ -161,6 +151,38 @@ describe('arranger', () => {
     // A plays every bar; B joins it on bars 2 and 4, starting its own pattern from the top.
     expect(ons(seqA.notes()).map((e) => Math.round(e.time * 10))).toEqual([0, 16, 32, 48]);
     expect(ons(seqB.notes()).map((e) => Math.round(e.time * 10))).toEqual([16, 48]);
+  });
+});
+
+describe('valve', () => {
+  const ctx = { currentTime: 0 };
+  const gate = (m: ModuleInstance, on: boolean, time: number) =>
+    m.onEvent!('open', on ? { type: 'noteOn', note: 60, velocity: 1, time } : { type: 'noteOff', note: 60, time });
+  const passed = (out: { event: ModuleEvent }[]) => out.filter((o) => o.event.type === 'trigger').map((o) => o.event.time);
+
+  it('is open with nothing patched into OPEN', () => {
+    const v = make(valve, ctx);
+    for (let i = 0; i < 3; i++) tick(v.instance, i);
+    expect(passed(v.out)).toEqual([0, 1, 2]);
+  });
+
+  it('passes ticks only while OPEN is held, judged at each tick’s own time', () => {
+    const v = make(valve, ctx, { entry: 'resume' });
+    v.instance.setPatched!(new Set(['clock', 'open']));
+    // Gates arrive ahead of time, like everything else: open at 2, closed at 5.
+    gate(v.instance, true, 2);
+    gate(v.instance, false, 5);
+    for (let i = 0; i < 7; i++) tick(v.instance, i);
+    expect(passed(v.out)).toEqual([2, 3, 4]);
+  });
+
+  it('always lets resets through, and on RESTART sends one when it opens', () => {
+    const v = make(valve, ctx);
+    v.instance.setPatched!(new Set(['clock', 'open']));
+    v.instance.onEvent!('clock', { type: 'reset', time: 0 });
+    gate(v.instance, true, 1);
+    for (let i = 0; i < 3; i++) tick(v.instance, i);
+    expect(v.out.map((o) => `${o.event.type}@${o.event.time}`)).toEqual(['reset@0', 'reset@1', 'trigger@1', 'trigger@2']);
   });
 });
 
@@ -253,8 +275,8 @@ describe('event delivery order', () => {
         { source: 'seq', sourceHandle: 'notes', target: 'osc', targetHandle: 'pitch' },
       ],
     });
-    expect(ranks.get('arr')!).toBeGreaterThan(ranks.get('seq')!);
     expect(ranks.get('clk')!).toBeGreaterThan(ranks.get('arr')!);
+    expect(ranks.get('arr')!).toBeGreaterThan(ranks.get('seq')!);
     expect(ranks.get('osc')).toBe(0);
   });
 });

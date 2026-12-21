@@ -240,6 +240,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
     const status = engine.getStatus(nodeId);
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
     if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
+    if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
     if (led.current) led.current.style.background = warn ? COLORS.warning : mix('#3A424C', COLORS.bright, activity * 1.4);
     const value = readout(def, paramsRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
@@ -283,8 +284,9 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
       if (!s?.playing || s.step === undefined) return 'WAITING FOR CLOCK';
       const mask = s.values?.lanes ?? 0;
       const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
-      return `BAR ${s.step + 1} → ${lanes || 'REST'}`;
+      return `STEP ${s.step + 1} → ${lanes || 'REST'}`;
     }
+    case 'valve': return engine.getStatus(nodeId)?.values?.open ? 'OPEN' : 'CLOSED';
     case 'rate': {
       const mult = Math.round(num(p.mult));
       const div = Math.round(num(p.div));

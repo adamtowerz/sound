@@ -6,62 +6,52 @@ import { num } from '../util';
 export const LANES = ['A', 'B', 'C', 'D'] as const;
 
 /**
- * Decides what plays, in front of the sequencers: a clock router. Each of its
- * steps is a set of lanes, A–D: one, several at once (a chord of sequences),
- * or none (silence). The ticks arriving on CLK go to every output in the
- * current step's set. Patch each output into a different Sequencer's CLK and
- * only the chosen sequencers advance; the others wait where they are.
+ * Decides what plays, in front of the sequencers. It takes one clock and
+ * steps through a song: each step lasts STEP LENGTH ticks (16 sixteenths: a
+ * bar) and is a set of lanes, A–D: one, several at once (a chord of
+ * sequences), or none (silence). Each output is that clock, gated: ticks pass
+ * to a lane only while the song has it. Patch each output straight into a
+ * Sequencer's CLK and only the chosen sequencers play; the others wait where
+ * they are. (A Valve does the same gating as a module of its own, for any
+ * clock and any gate.) LENGTH sets where the song loops.
  *
- * STEP moves the song on, so how long a step lasts is up to whatever feeds
- * it: a Clock through a Rate at ÷16 makes each step a bar, a Sequencer's END
- * makes it one pass of that pattern. With nothing in STEP, every CLK tick is
- * a step. LENGTH sets where the song loops.
- *
- * Resets travel with the ticks: a reset arriving on CLK, STEP or RESET starts
- * the song over and goes down every lane, so the sequencers behind it line up
- * too. ON SWITCH chooses what a sequencer does when its lane comes back in:
- * RESTART sends it a reset first (it plays from the top, like launching a
- * clip), RESUME doesn't (it carries on where it paused, like unmuting).
+ * Resets travel with the ticks: a reset on CLK starts the song over and goes
+ * down every lane, so the sequencers behind it line up too. ON SWITCH chooses
+ * what a sequencer does when its lane comes back in: RESTART sends it a reset
+ * first (it plays from the top, like launching a clip), RESUME doesn't (it
+ * carries on where it paused, like unmuting).
  */
 export const arranger: ModuleDefinition = {
   type: 'arranger',
   label: 'Arranger',
   category: 'control',
   description:
-    'Routes the ticks on CLK to its outputs (A–D): each step picks any set of lanes, so the sequencers patched there play. STEP moves to the next step.',
-  inputs: [
-    { id: 'clock', label: 'Clk', kind: 'trigger' },
-    { id: 'step', label: 'Step', kind: 'trigger' },
-    { id: 'reset', label: 'Reset', kind: 'trigger' },
-  ],
+    'Steps through a song on its clock, and passes that clock to the lanes (A–D) each step picks: one, several, or none. Patch lanes into Sequencers’ CLK.',
+  inputs: [{ id: 'clock', label: 'Clk', kind: 'trigger' }],
   outputs: LANES.map((lane) => ({ id: lane.toLowerCase(), label: lane, kind: 'trigger' as const })),
   params: [
     // Same format as a sequencer pattern: each step holds any set of lanes (rows).
     { id: 'sequence', type: 'data', default: '0,0,1,1,0,0,1,0+1' },
     { id: 'length', label: 'Length', type: 'number', min: 1, max: STEPS, default: 8, integer: true },
+    { id: 'stepLength', label: 'Step len', type: 'number', min: 1, max: 64, default: 16, integer: true },
     { id: 'entry', label: 'On switch', type: 'enum', options: ['restart', 'resume'], default: 'restart' },
   ],
   create({ ctx, emit }, initial) {
     const p = { ...initial };
     let sequence = parsePattern(String(p.sequence));
-    let stepPatched = false;
-    /** Steps since the last reset; the first STEP after a reset is step 0. */
+    /** Ticks into the current step, and steps since the last reset. */
+    let ticksInStep = 0;
     let steps = 0;
     let lastTick: number | null = null;
+    let period = 0.125;
     /** The lanes ticks go to now. */
     let lanes: number[] = [];
     const played: { step: number; lanes: number[]; time: number }[] = [];
-    const running = () => lastTick !== null && ctx.currentTime - lastTick < 1;
+    const running = () => lastTick !== null && ctx.currentTime - lastTick < period * 2 + 0.05;
+    const whole = (id: string, min: number, max: number) => Math.min(max, Math.max(min, Math.round(num(p[id]))));
 
-    const reset = (time: number) => {
-      steps = 0;
-      lanes = [];
-      for (const lane of LANES) emit(lane.toLowerCase(), { type: 'reset', time });
-    };
-
-    const advance = (time: number) => {
-      const length = Math.min(STEPS, Math.max(1, Math.round(num(p.length))));
-      const step = steps++ % length;
+    const startStep = (time: number) => {
+      const step = steps++ % whole('length', 1, STEPS);
       const next = sequence[step].filter((l) => l < LANES.length);
       if (p.entry === 'restart') {
         for (const lane of next) if (!lanes.includes(lane)) emit(LANES[lane].toLowerCase(), { type: 'reset', time });
@@ -78,20 +68,21 @@ export const arranger: ModuleDefinition = {
         p[id] = value;
         if (id === 'sequence') sequence = parsePattern(String(value));
       },
-      setPatched(inputs) {
-        stepPatched = inputs.has('step');
-      },
       onEvent(port, event) {
-        if (event.type !== 'trigger' && event.type !== 'reset') return;
-        if (port === 'reset' || event.type === 'reset') {
-          // A reset on any input (or any trigger on RESET) starts the song over.
-          if (port === 'reset' || port === 'clock' || port === 'step') reset(event.time);
+        if (port !== 'clock') return;
+        if (event.type === 'reset') {
+          // Start the song over, and pass the reset down every lane.
+          ticksInStep = 0;
+          steps = 0;
+          lanes = [];
+          for (const lane of LANES) emit(lane.toLowerCase(), event);
           return;
         }
-        if (port === 'step') advance(event.time);
-        if (port !== 'clock') return;
+        if (event.type !== 'trigger') return;
+        if (lastTick !== null && event.time > lastTick && event.time - lastTick < 2) period = event.time - lastTick;
         lastTick = event.time;
-        if (!stepPatched) advance(event.time);
+        if (ticksInStep === 0) startStep(event.time);
+        ticksInStep = (ticksInStep + 1) % whole('stepLength', 1, 64);
         for (const lane of lanes) emit(LANES[lane].toLowerCase(), event);
       },
       getStatus() {

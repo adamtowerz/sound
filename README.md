@@ -61,16 +61,16 @@ passed to `<Tldraw licenseKey=…>`.
   input tick a division lands on. Resets pass through. The Oscillator is paraphonic, so chords sound through one
   patch: up to 6 voices, sharing the filter, envelope and amp after it.
 - **Arrange** a song with several Sequencers and an Arranger in front of
-  them. The Arranger routes the ticks on its CLK to its outputs, A–D: each
-  step is any set of lanes, so one sequence, several at once (a chord of
-  sequences) or none (silence). STEP moves the song on, so a step lasts as
-  long as whatever feeds it says: a Clock through a Rate at ÷16 for a bar,
-  a Sequencer's END for one pass of that pattern (nothing in STEP: every CLK
-  tick). Click cells to toggle lanes, drag to paint; LENGTH sets where the
-  song loops. Patch each output into
-  a different Sequencer's CLK and only the chosen ones play; the rest wait
-  where they are. Resets pass down every lane, and ON SWITCH chooses whether
-  a sequencer coming back in RESTARTs from its top or RESUMEs where it paused.
+  them. Patch a Clock into the Arranger and its lanes, A–D, into the
+  Sequencers' CLK. The Arranger steps through a song, STEP LENGTH ticks per
+  step (16: a bar), and passes its clock to the lanes each step picks: one
+  sequence, several at once (a chord of sequences) or none (silence). Click
+  cells to toggle lanes, drag to paint; LENGTH sets where the song loops.
+  Resets pass down every lane, and ON SWITCH chooses whether a sequencer
+  coming back in RESTARTs from its top or RESUMEs where it paused.
+- **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
+  a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
+  notes), with the same restart/resume choice. Resets always pass.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Design rules

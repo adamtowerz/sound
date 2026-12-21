@@ -31,6 +31,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
   const head = useRef(0);
   const peakHold = useRef({ value: 0, at: 0 });
   const scopeBuf = useRef<Float32Array<ArrayBuffer> | null>(null);
+  const lastPassed = useRef(0);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -198,6 +199,32 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         const hold = peakHold.current;
         if (lv.peak >= hold.value || now - hold.at > 1500) peakHold.current = { value: lv.peak, at: now };
         meter(g, width - meterW - 4, 6, meterW, height - 12, meterUnit(lv.peak), meterUnit(peakHold.current.value));
+        break;
+      }
+
+      case 'valve': {
+        // Open (filled) and closed over the last few seconds, with a mark for each tick let through.
+        const s = engine.getStatus(nodeId)?.values;
+        const passed = s?.passed ?? 0;
+        push((s?.open ? 1 : 0) + (passed !== lastPassed.current ? 2 : 0));
+        lastPassed.current = passed;
+        const span = HISTORY;
+        const w = width / span;
+        for (let i = 0; i < span; i++) {
+          const v = history.current[(head.current + i) % HISTORY];
+          const x = i * w;
+          if (v % 2) {
+            g.fillStyle = 'rgba(167,176,186,0.14)';
+            g.fillRect(x, 14, w + 0.5, height - 20);
+          }
+          if (v >= 2) {
+            g.fillStyle = COLORS.bright;
+            g.fillRect(x, 14, 1, height - 20);
+          }
+        }
+        g.font = `600 11px 'Barlow Condensed', sans-serif`;
+        g.fillStyle = s?.open ? COLORS.bright : COLORS.dim;
+        g.fillText(s?.open ? 'OPEN' : 'CLOSED', 6, 11);
         break;
       }
 
