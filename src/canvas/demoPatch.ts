@@ -43,10 +43,8 @@ export function createDemoPatch(editor: Editor) {
     module('amp', 'amp', 760, -120, { level: 0 });
     module('out', 'output', 1120, -120);
 
+    // One cable carries the Clock's ticks and its reset; the Arranger passes both on.
     wire('clock', 'clock', 'arr', 'clock');
-    wire('clock', 'reset', 'arr', 'reset');
-    wire('clock', 'reset', 'verse', 'reset');
-    wire('clock', 'reset', 'turn', 'reset');
     wire('arr', 'a', 'verse', 'clock');
     wire('arr', 'b', 'turn', 'clock');
     for (const seq of ['verse', 'turn']) {

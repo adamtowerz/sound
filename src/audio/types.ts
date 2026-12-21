@@ -76,8 +76,13 @@ export type NoteEvent =
   | { type: 'noteOn'; note: number; velocity: number; time: number }
   | { type: 'noteOff'; note: number; time: number };
 
+/**
+ * What travels on `trigger` wires: ticks (`trigger`), and resets, which
+ * share the cable so one wire from a Clock carries both "step" and "start
+ * over". A reset isn't a tick; it comes just before the tick it lines up with.
+ */
 export interface TriggerEvent {
-  type: 'trigger';
+  type: 'trigger' | 'reset';
   time: number;
 }
 

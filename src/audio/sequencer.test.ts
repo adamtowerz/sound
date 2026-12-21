@@ -70,7 +70,7 @@ describe('sequencer', () => {
     expect(seq.notes().map((e) => e.type)).toEqual(['noteOn', 'noteOn', 'noteOn', 'noteOff', 'noteOff', 'noteOff']);
   });
 
-  it('starts over on reset, and fires END each time the loop comes round', () => {
+  it('starts over on a reset, on CLK or RESET, and fires END each time the loop comes round', () => {
     const seq = make(sequencer, ctx, { pattern: '0,2' });
     for (let i = 0; i < STEPS + 1; i++) tick(seq.instance, i * 0.1);
     const ends = seq.out.filter((o) => o.port === 'end');
@@ -79,6 +79,11 @@ describe('sequencer', () => {
     tick(seq.instance, 5);
     expect(ons(seq.notes()).at(-1)!.note).toBe(48);
     expect(seq.out.filter((o) => o.port === 'end')).toHaveLength(1);
+    // A reset arriving with the ticks on CLK does the same, and isn't itself a step.
+    tick(seq.instance, 5.1);
+    seq.instance.onEvent!('clock', { type: 'reset', time: 5.2 });
+    tick(seq.instance, 5.2);
+    expect(ons(seq.notes()).slice(-2).map((e) => e.note)).toEqual([50, 48]);
   });
 
 
@@ -96,7 +101,8 @@ describe('arranger', () => {
   /** Which output each clock tick went to, one letter per bar of 16 ticks. */
   const lanesPerBar = (out: { port: string; event: ModuleEvent }[], bars: number) =>
     Array.from({ length: bars }, (_, bar) => {
-      const ports = new Set(out.filter((o) => Math.floor(Math.round(o.event.time * 10) / 16) === bar).map((o) => o.port));
+      const ticks = out.filter((o) => o.event.type === 'trigger' && Math.floor(Math.round(o.event.time * 10) / 16) === bar);
+      const ports = new Set(ticks.map((o) => o.port));
       return [...ports].join('') || '-';
     }).join(' ');
 
@@ -104,7 +110,6 @@ describe('arranger', () => {
     const arr = make(arranger, ctx, { sequence: '0,0+1,,3', length: 4, div: '16' });
     for (let i = 0; i < 16 * 6; i++) tick(arr.instance, i * 0.1);
     expect(lanesPerBar(arr.out, 6)).toBe('a ab - d a ab');
-    expect(arr.out.every((o) => o.event.type === 'trigger')).toBe(true);
   });
 
   it('loops at LENGTH, so trailing silent bars are part of the song', () => {
@@ -113,20 +118,34 @@ describe('arranger', () => {
     expect(lanesPerBar(arr.out, 6)).toBe('a - - a - -');
   });
 
-  it('stops routing on reset until the next bar starts', () => {
-    const arr = make(arranger, ctx, { sequence: '1,1', length: 2, div: '4' });
-    for (let i = 0; i < 3; i++) tick(arr.instance, i * 0.1);
-    tick(arr.instance, 0.3, 'reset');
-    tick(arr.instance, 0.4);
-    expect(arr.out.map((o) => o.port)).toEqual(['b', 'b', 'b', 'b']);
-    expect(arr.out[3].event.time).toBeCloseTo(0.4); // the reset made 0.4 a new bar 1
+  it('starts over on a reset, arriving with the ticks or on RESET, and passes it down every lane', () => {
+    for (const port of ['clock', 'reset']) {
+      const arr = make(arranger, ctx, { sequence: '1,0', length: 2, div: '4', entry: 'resume' });
+      for (let i = 0; i < 6; i++) tick(arr.instance, i * 0.1); // into bar 2 (lane a)
+      arr.out.length = 0;
+      arr.instance.onEvent!(port, { type: port === 'clock' ? 'reset' : 'trigger', time: 0.6 });
+      tick(arr.instance, 0.6);
+      expect(arr.out.map((o) => `${o.port}:${o.event.type}`)).toEqual(['a:reset', 'b:reset', 'c:reset', 'd:reset', 'b:trigger']);
+    }
+  });
+
+  it('on switch, restarts a sequencer coming back in, or lets it resume', () => {
+    const resets = (entry: string) => {
+      const arr = make(arranger, ctx, { sequence: '0,1,1,0', length: 4, div: '4', entry });
+      for (let i = 0; i < 16; i++) tick(arr.instance, i * 0.1);
+      return arr.out.filter((o) => o.event.type === 'reset').map((o) => `${o.port}@${Math.round(o.event.time * 10)}`);
+    };
+    // A lane gets a reset each time it comes back in, not while it stays in.
+    expect(resets('restart')).toEqual(['a@0', 'b@4', 'a@12']);
+    expect(resets('resume')).toEqual([]);
   });
 
   it('drives sequencers patched to its lanes, one at a time or together', () => {
     const seqA = make(sequencer, ctx, { pattern: '0' });
     const seqB = make(sequencer, ctx, { pattern: '7' });
+    const lanes: Record<string, ModuleInstance> = { a: seqA.instance, b: seqB.instance };
     const arr = arranger.create(
-      { ctx: ctx as AudioContext, destination: null!, emit: (port, event) => (port === 'a' ? seqA : seqB).instance.onEvent!('clock', event) },
+      { ctx: ctx as AudioContext, destination: null!, emit: (port, event) => lanes[port]?.onEvent!('clock', event) },
       { ...defaultParams(arranger), sequence: '0,0+1', length: 2, div: '16' },
     );
     for (let i = 0; i < 16 * 4; i++) tick(arr, i * 0.1);
@@ -148,8 +167,9 @@ describe('clock', () => {
       ctx.currentTime += 0.025;
       vi.advanceTimersByTime(25);
     }
-    expect(clk.out[0]).toMatchObject({ port: 'reset', event: { type: 'trigger', time: 0.05 } });
-    const ticks = clk.out.filter((o) => o.port === 'clock').map((o) => o.event.time);
+    // The reset rides on CLK, just before the first tick (and goes out on RESET too).
+    expect(clk.out.slice(0, 3).map((o) => `${o.port}:${o.event.type}@${o.event.time}`)).toEqual(['clock:reset@0.05', 'reset:reset@0.05', 'clock:trigger@0.05']);
+    const ticks = clk.out.filter((o) => o.port === 'clock' && o.event.type === 'trigger').map((o) => o.event.time);
     expect(ticks[1] - ticks[0]).toBeCloseTo(0.125);
     expect(Math.max(...ticks)).toBeLessThan(ctx.currentTime + 0.13);
     clk.instance.command!('stop');
@@ -170,7 +190,6 @@ describe('event delivery order', () => {
       ],
       edges: [
         { source: 'clk', sourceHandle: 'clock', target: 'arr', targetHandle: 'clock' },
-        { source: 'clk', sourceHandle: 'reset', target: 'seq', targetHandle: 'reset' },
         { source: 'arr', sourceHandle: 'a', target: 'seq', targetHandle: 'clock' },
         { source: 'seq', sourceHandle: 'notes', target: 'osc', targetHandle: 'pitch' },
       ],

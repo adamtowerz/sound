@@ -44,14 +44,17 @@ passed to `<Tldraw licenseKey=…>`.
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
 - **Keep time** with the Clock: press Play on it. It sends a tick every
-  sixteenth note at its tempo on CLK, and a RESET when it starts. Everything
-  that steps is clocked from it, so it all stays in time.
+  sixteenth note at its tempo on CLK, with a reset just before the first, so
+  one cable both steps and lines up whatever it drives (RESET also sends the
+  reset alone). Everything that steps is clocked from it, so it all stays in
+  time.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
-  and RESET into it): click a cell to add a note to that step (several in one
+  into it): click a cell to add a note to that step (several in one
   step play together as a chord), click it again to remove it, drag to paint
   or erase. A Sequencer holds one pattern and plays a step per tick on CLK;
-  DIV slows it to every 2nd, 4th… tick, and END fires each time its loop
-  comes round. The Oscillator is paraphonic, so chords sound through one
+  DIV slows it to every 2nd, 4th… tick, a reset (with the ticks on CLK, or
+  anything into RESET, e.g. another Sequencer's END) sends it back to step 1,
+  and END fires each time its loop comes round. The Oscillator is paraphonic, so chords sound through one
   patch: up to 6 voices, sharing the filter, envelope and amp after it.
 - **Arrange** a song with several Sequencers and an Arranger in front of
   them. The Arranger routes the Clock's ticks to its outputs, A–D: each step
@@ -59,7 +62,8 @@ passed to `<Tldraw licenseKey=…>`.
   chord of sequences) or none (silence). Click cells to toggle lanes, drag to
   paint across bars; LENGTH sets where the song loops. Patch each output into
   a different Sequencer's CLK and only the chosen ones play; the rest wait
-  where they are.
+  where they are. Resets pass down every lane, and ON SWITCH chooses whether
+  a sequencer coming back in RESTARTs from its top or RESUMEs where it paused.
 - The document is saved in the browser (IndexedDB) automatically.
 
 ## Design rules
@@ -138,7 +142,8 @@ file to `src/audio/modules/` and listing it in `modules/index.ts`.
 **Three kinds of signal.** `audio` ports are Web Audio connections, used for
 both sound and modulation (modulation inputs go through a gain node that sets
 the depth, into an AudioParam). `note` ports carry note on/off events and
-`trigger` ports carry timing events (clock ticks, resets, end of loop), both
+`trigger` ports carry timing events (ticks, and resets, which share the cable
+so one wire both steps and realigns a module), both
 timestamped in AudioContext time; the engine routes them along their wires to
 each target's `onEvent`.
 

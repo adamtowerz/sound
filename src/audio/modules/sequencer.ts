@@ -11,7 +11,8 @@ export const DIVISIONS = ['1', '2', '4', '8', '16'] as const;
  * nothing. It has no clock of its own, so whatever feeds CLK decides when (and
  * whether) it plays: a Clock directly, or an Arranger that routes ticks to
  * one sequencer at a time. Without ticks it simply waits where it is.
- * RESET goes back to the first step; END fires each time the loop comes round.
+ * A reset, arriving on CLK with the ticks or on RESET from anywhere, goes back
+ * to the first step. END fires each time the loop comes round.
  */
 export const sequencer: ModuleDefinition = {
   type: 'sequencer',
@@ -75,9 +76,10 @@ export const sequencer: ModuleDefinition = {
         if (id === 'pattern') pattern = parsePattern(String(value));
       },
       onEvent(port, event) {
-        if (event.type !== 'trigger') return;
-        if (port === 'clock') onClock(event.time);
-        else if (port === 'reset') {
+        if (event.type !== 'trigger' && event.type !== 'reset') return;
+        if (port === 'clock' && event.type === 'trigger') onClock(event.time);
+        else if (port === 'clock' || port === 'reset') {
+          // A reset on CLK, or any trigger on RESET (e.g. another sequencer's END).
           ticks = 0;
           looped = false;
         }

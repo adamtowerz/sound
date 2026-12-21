@@ -6,9 +6,10 @@ const LOOKAHEAD = 0.12;
 const INTERVAL_MS = 25;
 
 /**
- * The source of time: a tick every sixteenth note at TEMPO, and a RESET when
- * it starts. Sequencers and Arrangers step on its ticks, so everything
- * clocked from it stays in time.
+ * The source of time: a tick every sixteenth note at TEMPO on CLK, with a
+ * reset just before the first one, so a single CLK cable both steps and
+ * lines up whatever it drives. RESET sends the reset on its own too, for
+ * modules clocked from elsewhere. Everything clocked from it stays in time.
  *
  * Timers on the main thread are imprecise, so ticks aren't sent "now": a
  * timer wakes every 25 ms and emits every tick due in the next 120 ms with
@@ -18,7 +19,7 @@ export const clock: ModuleDefinition = {
   type: 'clock',
   label: 'Clock',
   category: 'control',
-  description: 'Sends a tick every sixteenth note at the tempo, and a reset when it starts. Press play.',
+  description: 'Sends a tick every sixteenth note at the tempo on CLK, with a reset when it starts (also on RESET). Press play.',
   inputs: [],
   outputs: [
     { id: 'clock', label: 'Clk', kind: 'trigger' },
@@ -62,7 +63,8 @@ export const clock: ModuleDefinition = {
           playing = true;
           nextTick = 0;
           nextTime = ctx.currentTime + 0.05;
-          emit('reset', { type: 'trigger', time: nextTime });
+          emit('clock', { type: 'reset', time: nextTime });
+          emit('reset', { type: 'reset', time: nextTime });
           schedule();
           timer = setInterval(schedule, INTERVAL_MS);
         } else if (name === 'stop') {

@@ -174,7 +174,7 @@ export class AudioEngine {
     let held = 0;
     for (const e of events) {
       if (e.time > now) continue;
-      if (e.type === 'trigger') held = now - e.time < 0.05 ? 1 : 0;
+      if (e.type === 'trigger' || e.type === 'reset') held = now - e.time < 0.05 ? 1 : 0;
       else held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
     }
     return held > 0;

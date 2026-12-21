@@ -13,6 +13,12 @@ export const LANES = ['A', 'B', 'C', 'D'] as const;
  * on CLK go to every output in the current step's set. Patch each output into
  * a different Sequencer's CLK and only the chosen sequencers advance; the
  * others wait where they are. LENGTH sets where the song loops.
+ *
+ * Resets travel with the ticks: a reset arriving on CLK (or RESET) starts the
+ * song over and goes down every lane, so the sequencers behind it line up
+ * too. ON SWITCH chooses what a sequencer does when its lane comes back in:
+ * RESTART sends it a reset first (it plays from the top, like launching a
+ * clip), RESUME doesn't (it carries on where it paused, like unmuting).
  */
 export const arranger: ModuleDefinition = {
   type: 'arranger',
@@ -30,6 +36,7 @@ export const arranger: ModuleDefinition = {
     { id: 'sequence', type: 'data', default: '0,0,1,1,0,0,1,0+1' },
     { id: 'length', label: 'Length', type: 'number', min: 1, max: STEPS, default: 8, integer: true },
     { id: 'div', label: 'Div', type: 'enum', options: DIVISIONS, default: '16' },
+    { id: 'entry', label: 'On switch', type: 'enum', options: ['restart', 'resume'], default: 'restart' },
   ],
   create({ ctx, emit }, initial) {
     const p = { ...initial };
@@ -49,10 +56,12 @@ export const arranger: ModuleDefinition = {
         if (id === 'sequence') sequence = parsePattern(String(value));
       },
       onEvent(port, event) {
-        if (event.type !== 'trigger') return;
-        if (port === 'reset') {
+        if (event.type !== 'trigger' && event.type !== 'reset') return;
+        if (port === 'reset' || (port === 'clock' && event.type === 'reset')) {
+          // Start the song over, and pass the reset down every lane.
           ticks = 0;
           lanes = [];
+          for (const lane of LANES) emit(lane.toLowerCase(), { type: 'reset', time: event.time });
           return;
         }
         if (port !== 'clock') return;
@@ -62,7 +71,11 @@ export const arranger: ModuleDefinition = {
         if (tick % div === 0) {
           const length = Math.min(STEPS, Math.max(1, Math.round(num(p.length))));
           const step = (tick / div) % length;
-          lanes = sequence[step].filter((l) => l < LANES.length);
+          const next = sequence[step].filter((l) => l < LANES.length);
+          if (p.entry === 'restart') {
+            for (const lane of next) if (!lanes.includes(lane)) emit(LANES[lane].toLowerCase(), { type: 'reset', time: event.time });
+          }
+          lanes = next;
           played.push({ step, lanes, time: event.time });
           if (played.length > 8) played.shift();
         }

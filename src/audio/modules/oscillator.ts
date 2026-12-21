@@ -89,7 +89,7 @@ export const oscillator: ModuleDefinition = {
         return { values: { frequency: voices[0].osc.frequency.value } };
       },
       onEvent(port, event) {
-        if (port !== 'pitch' || event.type === 'trigger') return;
+        if (port !== 'pitch' || (event.type !== 'noteOn' && event.type !== 'noteOff')) return;
         if (event.type === 'noteOn') {
           held.add(event.note);
           release = null;
