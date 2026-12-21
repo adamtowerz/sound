@@ -34,6 +34,7 @@ export const oscillator: ModuleDefinition = {
 
     return {
       inputs: { fm },
+      audioParams: { detune: osc.detune, level: out.gain },
       outputs: { out },
       setParam(id, value) {
         switch (id) {

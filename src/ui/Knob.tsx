@@ -19,8 +19,11 @@ interface Props {
   param?: ControlParam;
   value?: ParamValue;
   onChange?(value: ParamValue): void;
-  /** Modulation depth, set by dragging the outer ring. */
-  depth?: { spec: NumberParamSpec; value: number; onChange(value: number): void };
+  /**
+   * Modulation depth, set by dragging the outer ring. `span` is how far a
+   * full-scale cable moves the value, in the parameter's units.
+   */
+  depth?: { spec: NumberParamSpec; value: number; span: number; onChange(value: number): void };
   /** Polled every frame while set, i.e. while a cable is patched in. */
   live?: () => LiveState | null;
   selected?: boolean;
@@ -107,13 +110,13 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
       if (modulated && param.type === 'number') {
         const lu = toUnit(param, state.value!);
         if (depth) {
-          const lo = toUnit(param, Number(value) - depth.value);
-          const hi = toUnit(param, Number(value) + depth.value);
+          const a = toUnit(param, Number(value) - depth.span);
+          const b = toUnit(param, Number(value) + depth.span);
           g.strokeStyle = selected ? COLORS.selection : COLORS.text;
           g.globalAlpha = 0.55;
           g.lineWidth = 1.4;
           g.beginPath();
-          g.arc(c, c, RING, ang(lo), ang(hi));
+          g.arc(c, c, RING, ang(Math.min(a, b)), ang(Math.max(a, b)));
           g.stroke();
           g.globalAlpha = 1;
         }

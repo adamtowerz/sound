@@ -28,6 +28,7 @@ export const filter: ModuleDefinition = {
 
     return {
       inputs: { in: biquad, cutoff: mod },
+      audioParams: { resonance: biquad.Q },
       outputs: { out: biquad },
       setParam(id, value) {
         switch (id) {

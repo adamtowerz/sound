@@ -35,7 +35,8 @@ passed to `<Tldraw licenseKey=…>`.
   to reset; click an option knob to step through its options. A patched cable
   acts on top of its row's knob: the knob still sets the base value, a dot
   shows the live result, and for inputs with a depth (e.g. filter cutoff) the
-  outer ring shows the modulation range. Drag the ring to change the depth.
+  outer ring shows the modulation range. Drag the ring to change the depth
+  (below the middle inverts it). Every number parameter has a socket.
 - **Navigate** with two-finger scroll to pan and pinch to zoom.
 - Undo/redo, copy/paste, duplicate and multi-select come from tldraw. Its
   drawing tools, shape styles and media pasting are switched off
@@ -88,9 +89,17 @@ mirrored in `styles.css`) and port positions follow from the definition.
 **Inputs and parameters are one concept.** An input can name the parameter it
 drives (`PortSpec.param`) and, for modulation, the parameter that scales it
 (`depthParam`). Layout turns each input into a row with that parameter's knob,
-then gives every remaining parameter a knob-only row. Today only inputs the
-engine already wires up are patchable (filter cutoff, oscillator FM, amp CV,
-output level); other parameters show a knob without a socket.
+then gives every remaining parameter a knob-only row.
+
+**Every number parameter is patchable.** `audio/patchable.ts` gives each
+number parameter that no input drives a modulation input of its own, plus a
+hidden depth parameter (`<param>.mod`, −1…1 of the parameter's range, so
+negative depth inverts). The engine implements these generically: a depth
+gain node summed into the parameter's AudioParam when the module exposes one
+(`ModuleInstance.audioParams`, so modulation runs at audio rate), otherwise
+the cable is sampled every 10 ms and base + cable is applied through
+`setParam` (e.g. envelope times, sequencer tempo). Option parameters (waveform,
+filter mode, octave) aren't patchable.
 
 **Grey until it matters.** The visual language (`styles.css`, and `COLORS` in
 `ui/signal.ts` for canvas-drawn UI) is neutral greys; colour is reserved for

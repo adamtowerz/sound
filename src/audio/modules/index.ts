@@ -1,3 +1,4 @@
+import { withParamInputs } from '../patchable';
 import type { ModuleDefinition } from '../types';
 import { amp } from './amp';
 import { delay } from './delay';
@@ -10,7 +11,8 @@ import { oscillator } from './oscillator';
 import { output } from './output';
 import { sequencer } from './sequencer';
 
-export const MODULES: ModuleDefinition[] = [oscillator, noise, lfo, envelope, filter, amp, delay, keys, sequencer, output];
+/** Every module, with an input for each of its number parameters (see patchable.ts). */
+export const MODULES: ModuleDefinition[] = [oscillator, noise, lfo, envelope, filter, amp, delay, keys, sequencer, output].map(withParamInputs);
 
 const byType = new Map(MODULES.map((m) => [m.type, m]));
 

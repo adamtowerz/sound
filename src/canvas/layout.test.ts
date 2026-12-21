@@ -4,10 +4,12 @@ import { controlParams } from '../audio/util';
 import { buildRows, getModuleLayout, HEADER_HEIGHT, KNOB_COLUMN } from './layout';
 
 describe('module rows', () => {
-  it('puts every input first, then every remaining parameter, each exactly once', () => {
+  it('shows every input and every parameter exactly once', () => {
     for (const def of MODULES) {
       const rows = buildRows(def);
-      expect(rows.slice(0, def.inputs.length).map((r) => r.port?.id)).toEqual(def.inputs.map((p) => p.id));
+      const sockets = rows.map((r) => r.port?.id).filter(Boolean);
+      expect(new Set(sockets)).toEqual(new Set(def.inputs.map((p) => p.id)));
+      expect(sockets.length).toBe(def.inputs.length);
       const shown = rows.flatMap((r) => [r.param?.id, r.depth?.id]).filter(Boolean);
       expect(new Set(shown).size).toBe(shown.length);
       expect(new Set(shown)).toEqual(new Set(controlParams(def).map((p) => p.id)));
@@ -20,6 +22,16 @@ describe('module rows', () => {
     expect(cutoff.port?.id).toBe('cutoff');
     expect(cutoff.param?.id).toBe('cutoff');
     expect(cutoff.depth?.id).toBe('modDepth');
+  });
+});
+
+describe('patchable parameters', () => {
+  it('gives every number parameter a socket on its row', () => {
+    for (const def of MODULES) {
+      for (const row of buildRows(def)) {
+        if (row.param?.type === 'number') expect(row.port, `${def.type}.${row.param.id}`).toBeDefined();
+      }
+    }
   });
 });
 

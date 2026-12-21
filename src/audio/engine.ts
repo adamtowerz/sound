@@ -5,8 +5,9 @@
  */
 import { diffGraph, EMPTY_GRAPH, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
-import type { ModuleInstance, ModuleStatus, NoteEvent } from './types';
-import { withDefaults } from './util';
+import { depthSpan } from './patchable';
+import type { ModuleDefinition, ModuleInstance, ModuleStatus, NoteEvent, NumberParamSpec, ParamValues, PortSpec } from './types';
+import { glide, num, withDefaults } from './util';
 import { WORKLET_URLS } from './worklets';
 
 export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'error';
@@ -16,7 +17,27 @@ interface LiveModule {
   instance: ModuleInstance;
   /** Taps the module's first audio output for scopes; created on demand. */
   analyser?: AnalyserNode;
+  /** Generic parameter inputs (see patchable.ts), by port id. */
+  paramInputs: Record<string, ParamInput>;
 }
+
+/**
+ * A cable into a parameter: its signal is scaled by the depth, then either
+ * summed into the parameter's AudioParam, or (for parameters without one)
+ * sampled at control rate and applied through setParam.
+ */
+interface ParamInput {
+  port: PortSpec;
+  param: NumberParamSpec;
+  depth: GainNode;
+  /** Present for control-rate parameters. */
+  sampler?: AnalyserNode;
+  /** The value last passed to setParam by the sampler. */
+  applied?: number;
+}
+
+/** How often control-rate parameters follow their cables. */
+const CONTROL_RATE_MS = 10;
 
 interface Route {
   target: string;
@@ -42,6 +63,8 @@ export class AudioEngine {
 
   private previewId: string | null = null;
   private previewTap: AudioNode | null = null;
+
+  private sampleBuffer = new Float32Array(32);
 
   private _status: EngineStatus = 'idle';
   private listeners = new Set<() => void>();
@@ -91,6 +114,8 @@ export class AudioEngine {
 
       ctx.onstatechange = () => this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
       this.ctx = ctx;
+      // The engine lives as long as the page, so this timer is never cleared.
+      setInterval(() => this.followControlRateCables(), CONTROL_RATE_MS);
       this.apply();
       this.updatePreview();
       this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
@@ -191,6 +216,10 @@ export class AudioEngine {
       const live = this.modules.get(n.id);
       live?.instance.dispose();
       live?.analyser?.disconnect();
+      for (const input of Object.values(live?.paramInputs ?? {})) {
+        input.depth.disconnect();
+        input.sampler?.disconnect();
+      }
       this.modules.delete(n.id);
     }
     for (const n of diff.addedNodes) {
@@ -207,10 +236,16 @@ export class AudioEngine {
         },
         withDefaults(def, n.params),
       );
-      this.modules.set(n.id, { node: n, instance });
+      this.modules.set(n.id, { node: n, instance, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
     }
     for (const c of diff.paramChanges) {
-      this.modules.get(c.id)?.instance.setParam(c.param, c.value);
+      const live = this.modules.get(c.id);
+      live?.instance.setParam(c.param, c.value);
+      for (const input of Object.values(live?.paramInputs ?? {})) {
+        if (input.port.depthParam === c.param) glide(input.depth.gain, depthSpan(input.port, input.param, num(c.value)), ctx);
+        // A new base value: let the sampler re-apply base + cable.
+        if (input.param.id === c.param) input.applied = undefined;
+      }
     }
     for (const e of diff.addedEdges) this.connect(e, true);
 
@@ -224,13 +259,30 @@ export class AudioEngine {
     if (diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
   }
 
+  /** Applies base value + cable to parameters that have no AudioParam. */
+  private followControlRateCables() {
+    const buf = this.sampleBuffer;
+    for (const live of this.modules.values()) {
+      for (const input of Object.values(live.paramInputs)) {
+        if (!input.sampler) continue;
+        input.sampler.getFloatTimeDomainData(buf);
+        const { param } = input;
+        const base = num(live.node.params[param.id] ?? param.default);
+        const value = Math.min(param.max, Math.max(param.min, base + buf[buf.length - 1]));
+        if (input.applied !== undefined && Math.abs(value - input.applied) <= (param.max - param.min) * 1e-4) continue;
+        input.applied = value;
+        live.instance.setParam(param.id, value);
+      }
+    }
+  }
+
   private connect(e: GraphEdge, on: boolean) {
     const from = this.modules.get(e.source);
     const to = this.modules.get(e.target);
     if (!from || !to) return;
     if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // note edges are routed, not wired
     const out = from.instance.outputs[e.sourceHandle];
-    const input = to.instance.inputs[e.targetHandle];
+    const input = to.instance.inputs[e.targetHandle] ?? to.paramInputs[e.targetHandle]?.depth;
     if (!out || !input) return;
     if (on) {
       out.connect(input);
@@ -283,3 +335,23 @@ export class AudioEngine {
 }
 
 export const engine = new AudioEngine();
+
+function createParamInputs(ctx: AudioContext, def: ModuleDefinition, instance: ModuleInstance, params: ParamValues) {
+  const inputs: Record<string, ParamInput> = {};
+  for (const port of def.inputs) {
+    if (!port.modulation || !port.param || !port.depthParam || port.id in instance.inputs) continue;
+    const param = def.params.find((p) => p.id === port.param);
+    if (param?.type !== 'number') continue;
+    const depth = new GainNode(ctx, { gain: depthSpan(port, param, num(params[port.depthParam])) });
+    const target = instance.audioParams?.[param.id];
+    let sampler: AnalyserNode | undefined;
+    if (target) {
+      depth.connect(target);
+    } else {
+      sampler = new AnalyserNode(ctx, { fftSize: 32 });
+      depth.connect(sampler);
+    }
+    inputs[port.id] = { port, param, depth, sampler };
+  }
+  return inputs;
+}

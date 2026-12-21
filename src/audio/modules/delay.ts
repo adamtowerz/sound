@@ -27,6 +27,7 @@ export const delay: ModuleDefinition = {
 
     return {
       inputs: { in: input },
+      audioParams: { time: line.delayTime, feedback: feedback.gain },
       outputs: { out },
       setParam(id, value) {
         const v = num(value);

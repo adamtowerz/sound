@@ -85,22 +85,29 @@ const BANDS: Record<string, { kind: BandKind; width?: number; height?: number }>
 };
 
 /**
- * Inputs first, each with the parameter it drives (if any), then the
- * remaining parameters as knob-only rows. Depth parameters ride on their
- * input's knob rather than getting a row of their own.
+ * Inputs that don't drive a parameter come first (audio in, notes); then each
+ * parameter in the module's own order, on one row with the input that drives
+ * it, if any. Depth parameters ride on their input's knob (the outer ring)
+ * rather than getting a row of their own.
  */
 export function buildRows(def: ModuleDefinition): Omit<RowLayout, 'y'>[] {
   const params = controlParams(def) as ControlParam[];
   const byId = new Map(params.map((p) => [p.id, p]));
-  const used = new Set<string>();
-  const rows: Omit<RowLayout, 'y'>[] = def.inputs.map((port) => {
-    const param = port.param ? byId.get(port.param) : undefined;
+  const driver = new Map(def.inputs.filter((p) => p.param && byId.has(p.param)).map((p) => [p.param!, p]));
+  const depths = new Set(def.inputs.map((p) => p.depthParam).filter(Boolean));
+  const rows: Omit<RowLayout, 'y'>[] = def.inputs
+    .filter((port) => !port.param || !byId.has(port.param))
+    .map((port) => ({ id: port.id, label: port.label, port }));
+  for (const param of params) {
+    if (depths.has(param.id)) continue;
+    const port = driver.get(param.id);
+    if (!port) {
+      rows.push({ id: param.id, label: param.label, param });
+      continue;
+    }
     const depth = port.depthParam ? byId.get(port.depthParam) : undefined;
-    if (param) used.add(param.id);
-    if (depth) used.add(depth.id);
-    return { id: port.id, label: port.label, port, param, depth: depth?.type === 'number' ? depth : undefined };
-  });
-  for (const p of params) if (!used.has(p.id)) rows.push({ id: p.id, label: p.label, param: p });
+    rows.push({ id: port.id, label: port.label, port, param, depth: depth?.type === 'number' ? depth : undefined });
+  }
   return rows;
 }
 

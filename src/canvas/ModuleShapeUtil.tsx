@@ -13,6 +13,7 @@ import {
 } from 'tldraw';
 import { useRef, type PointerEvent } from 'react';
 import { engine } from '../audio/engine';
+import { depthSpan } from '../audio/patchable';
 import { getModule } from '../audio/modules';
 import type { ModuleDefinition, ParamValue, ParamValues } from '../audio/types';
 import { num } from '../audio/util';
@@ -305,7 +306,7 @@ function RowControl({
       live = () => {
         const a = engine.getAnalyser(source);
         const p = paramsRef.current;
-        const v = num(p[param.id]) + num(p[depth.id]) * (a ? latest(a) : 0);
+        const v = num(p[param.id]) + depthSpan(port, param, num(p[depth.id])) * (a ? latest(a) : 0);
         return { value: Math.min(param.max, Math.max(param.min, v)) };
       };
     } else if (port.modulation) {
@@ -331,7 +332,12 @@ function RowControl({
       onChange={param ? (v) => setParam(param.id, v) : undefined}
       depth={
         depth && connection
-          ? { spec: depth, value: num(params[depth.id] ?? depth.default), onChange: (v) => setParam(depth.id, v) }
+          ? {
+              spec: depth,
+              value: num(params[depth.id] ?? depth.default),
+              span: param?.type === 'number' && port ? depthSpan(port, param, num(params[depth.id] ?? depth.default)) : 0,
+              onChange: (v) => setParam(depth.id, v),
+            }
           : undefined
       }
       live={live ?? (param ? undefined : () => ({ text: '—' }))}

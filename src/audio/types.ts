@@ -26,6 +26,11 @@ export interface PortSpec {
   param?: string;
   /** For modulation inputs: the parameter scaling how far the cable moves `param`. */
   depthParam?: string;
+  /**
+   * Units of `depthParam`: `param` (default) means the parameter's own units,
+   * e.g. Hz of cutoff swing; `range` means a fraction of its min–max range.
+   */
+  depthUnit?: 'param' | 'range';
 }
 
 export interface NumberParamSpec {
@@ -80,6 +85,12 @@ export interface ModuleInstance {
   command?(name: string): void;
   /** Live state for the UI to display, e.g. the current step. */
   getStatus?(): ModuleStatus;
+  /**
+   * AudioParams behind number parameters, by parameter id. Patched parameter
+   * inputs connect straight into these; parameters without one are modulated
+   * at control rate through setParam instead.
+   */
+  audioParams?: Record<string, AudioParam>;
   /** Magnitude response at the given frequencies, for modules that filter. */
   getResponse?(frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): void;
   dispose(): void;
