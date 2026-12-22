@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import { computed, useValue, type Editor, type TLShapeId } from 'tldraw';
 import { isWireLit } from './clips';
+import { nodeIdOf } from './scope';
 import { getWireBindings } from './WireBindingUtil';
 
 export interface InputConnection {
   wireId: TLShapeId;
-  /** The module at the other end of the wire. */
-  sourceId: TLShapeId;
+  /** The module at the other end of the wire, as the engine knows it. */
+  sourceId: string;
   sourcePort: string;
   selected: boolean;
 }
@@ -33,7 +34,7 @@ function getModuleConnections(editor: Editor, shapeId: TLShapeId): ModuleConnect
     }
     const start = getWireBindings(editor, wireId).start;
     if (!start) continue;
-    (result.inputs[port] ??= []).push({ wireId, sourceId: start.toId, sourcePort: start.props.portId, selected: isWireLit(editor, wireId) });
+    (result.inputs[port] ??= []).push({ wireId, sourceId: nodeIdOf(editor, start.toId), sourcePort: start.props.portId, selected: isWireLit(editor, wireId) });
   }
   return result;
 }

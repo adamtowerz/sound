@@ -1,12 +1,13 @@
 // Adapted from tldraw's workflow starter kit (MIT): https://github.com/tldraw/tldraw/tree/main/templates/workflow
 import { EditorAtom, Vec, type Editor, type TLShapeId, type VecLike } from 'tldraw';
 import type { PortKind } from '../audio/types';
-import { getModuleLayout, type PortLayout, type Terminal } from './layout';
+import type { PortLayout, Terminal } from './layout';
+import { describeModule } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
 import { getWireBindings } from './WireBindingUtil';
 
 export function getModulePorts(module: ModuleShape): Record<string, PortLayout> {
-  return getModuleLayout(module.props.moduleType).ports;
+  return describeModule(module).layout.ports;
 }
 
 export interface PortRef {

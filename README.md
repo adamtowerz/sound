@@ -87,6 +87,9 @@ passed to `<Tldraw licenseKey=…>`.
   over the last few seconds against the threshold, with the part being turned
   down highlighted; below, the curve with the signal's live position, and the
   settings in words. Makeup gain: an Amp after it.
+- **Bring up quiet parts** with the Upward compressor, the Compressor's
+  opposite: below THRESHOLD, every RATIO dB further down comes out as 1 dB (up
+  to 24 dB louder; silence is left alone). LIFT puts out how far it's turning up.
 - **Limit** with the Limiter: nothing gets out above CEILING. It hears peaks
   LOOK-AHEAD early (and runs that much late), so it eases down before they
   arrive, and comes back up over RELEASE. To make something louder, turn it up
@@ -95,6 +98,19 @@ passed to `<Tldraw licenseKey=…>`.
   frequencies. Patched back into one input, untouched bands add up to the sound
   that went in. For multiband compression put a Compressor on each: the
   *Multiband compressor* patch is that, with makeup gain and a Limiter.
+- **Make a macro**, one node with a patch inside: select some modules and
+  choose *Turn into macro* (right-click, or ⌘G). Its sockets are worked out from
+  the cables that crossed the edge of the selection, and it sounds the same.
+  Or start from *New macro* in the palette. Click a macro's picture to open it
+  (Esc closes); its header drags and selects it like any module. Inside, the
+  palette also has the nodes that make up its interface: *Audio*, *Notes* and
+  *Clock in* and *out*, and *Control in*, which is a knob with a modulation
+  socket. They appear on the macro in the order they're in from top to bottom,
+  under the names you give them. A control's knob resets to wherever it was
+  last set from inside. Macros can hold macros, and each copy is its own.
+- **OTT** is a macro in the palette: extreme three-band compression, upward and
+  downward. DEPTH is how much of it; LOW, MID and HIGH are the bands' gains,
+  with unity half way. Open it to see how it's made, or change it.
 - **Add space** with the Reverb: SIZE is how big the room is (tiny rings like a
   pipe), DECAY how long the tail takes to fade by 60 dB, DAMP the frequency
   above which it fades sooner. Its output is stereo. Its band shows how a click
@@ -129,6 +145,7 @@ src/
     modules/        One file per module type (definition + Web Audio implementation)
     worklets/       AudioWorklet processors (audio-thread DSP)
     graph.ts        Pure patch diffing and connection rules (unit tested)
+    compile.ts      Flattens macros into the one graph the engine builds (pure, unit tested)
     engine.ts       AudioContext owner; applies graph diffs, routes notes, preview bus
   canvas/           tldraw integration
     ModuleShapeUtil A `module` shape: renders any module from its definition
@@ -138,6 +155,10 @@ src/
     ClipShapeUtil   A `clip` shape: holds a bundle of wires at a fixed pitch
     clips.ts        Which wires run through which clips, and their routes
     cable.ts        Cable geometry: paths and clip slots (pure, unit tested)
+    macros.ts       What a macro looks like from outside: sockets, layout, miniature
+    makeMacro.ts    Turning a selection into a macro
+    openMacros.ts   Open macros, and saving what's done in them
+    builtInMacros.ts The macros in the palette
     patches.ts      Ready-made patches, and adding one to the canvas
     layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
     connections.ts  What's plugged into a module, for its sockets, knobs and jacks
@@ -157,6 +178,16 @@ port-to-port connections) and hands it to the engine, which diffs it against
 what it has built and applies only the difference: create/dispose modules, set
 changed params, connect/disconnect edges. Dragging modules around costs
 nothing audio-wise.
+
+**Macros are compiled away.** A macro is a module shape whose `macro` prop holds
+the records of its own canvas, so undo, copying and saving need nothing special.
+`compile.ts` flattens the document into one graph before the engine sees it: a
+macro's modules get ids that start with its own (`macro/module`), and a socket's
+id is the id of the interface node behind it. Notes and ticks are routed straight
+past interface nodes, so they arrive in the same order as without the macro. An
+open macro is a second tldraw editor over the first, which saves into the
+macro's prop once a frame while you edit; all of that is one undo step outside.
+Only the canvas on top animates.
 
 **Module layout is computed, not measured.** tldraw needs a shape's geometry
 synchronously, so module sections have fixed heights (`canvas/layout.ts`,

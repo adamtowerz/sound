@@ -1,18 +1,21 @@
 import { computed, react, type Editor } from 'tldraw';
+import { compile, type Patch } from '../audio/compile';
 import { engine } from '../audio/engine';
 import type { AudioGraph } from '../audio/graph';
+import { isMacro, patchOf } from './macros';
 import { getWireBindings } from './WireBindingUtil';
 
-/** The patch as the audio engine sees it: modules, and wires attached at both ends. */
+/** The patch as the audio engine sees it: modules, and wires attached at both ends, with macros compiled into their parts. */
 export function getAudioGraph(editor: Editor): AudioGraph {
-  const graph: AudioGraph = { nodes: [], edges: [] };
+  const patch: Patch = { nodes: [], edges: [] };
   for (const shape of editor.getCurrentPageShapes()) {
     if (editor.isShapeOfType(shape, 'module')) {
-      graph.nodes.push({ id: shape.id, type: shape.props.moduleType, params: shape.props.params });
+      const { moduleType, params } = shape.props;
+      patch.nodes.push({ id: shape.id, type: moduleType, params, patch: isMacro(shape) ? patchOf(shape.props.macro) : undefined });
     } else if (editor.isShapeOfType(shape, 'wire')) {
       const { start, end } = getWireBindings(editor, shape.id);
       if (!start || !end) continue;
-      graph.edges.push({
+      patch.edges.push({
         source: start.toId,
         sourceHandle: start.props.portId,
         target: end.toId,
@@ -20,7 +23,7 @@ export function getAudioGraph(editor: Editor): AudioGraph {
       });
     }
   }
-  return graph;
+  return compile(patch);
 }
 
 function sameGraph(a: AudioGraph, b: AudioGraph): boolean {
@@ -32,22 +35,19 @@ function sameGraph(a: AudioGraph, b: AudioGraph): boolean {
     a.edges.every((e, i) => {
       const o = b.edges[i];
       return e.source === o.source && e.sourceHandle === o.sourceHandle && e.target === o.target && e.targetHandle === o.targetHandle;
-    })
+    }) &&
+    JSON.stringify(a.monitors) === JSON.stringify(b.monitors)
   );
 }
 
 /**
- * Keeps the audio engine following the document and the selection. tldraw's
- * reactive store re-runs this whenever anything it reads changes; the engine
- * only touches Web Audio for real differences.
+ * Keeps the audio engine following the document. tldraw's reactive store
+ * re-runs this whenever anything it reads changes; the engine only touches Web
+ * Audio for real differences. Open macros save into the document, so they're
+ * covered too.
  */
 export function syncEngine(editor: Editor): () => void {
   // Moving modules around changes the document but not the patch.
   const graph = computed('audio graph', () => getAudioGraph(editor), { isEqual: (a, b) => sameGraph(a as AudioGraph, b as AudioGraph) });
-  return react('sync audio engine', () => {
-    engine.sync(graph.get());
-    // Preview (solo) only when exactly one module is selected.
-    const only = editor.getOnlySelectedShape();
-    engine.setPreview(only && editor.isShapeOfType(only, 'module') ? only.id : null);
-  });
+  return react('sync audio engine', () => engine.sync(graph.get()));
 }

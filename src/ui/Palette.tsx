@@ -1,9 +1,12 @@
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { createShapeId, useEditor, type Editor, type TLPointerEventInfo, type TLShapeId, type VecLike } from 'tldraw';
-import { MODULES } from '../audio/modules';
-import type { ModuleCategory } from '../audio/types';
+import { MACRO } from '../audio/compile';
+import { INTERFACE_MODULES, MODULES } from '../audio/modules';
+import type { ModuleCategory, ModuleDefinition } from '../audio/types';
 import { defaultParams } from '../audio/util';
-import { getModuleLayout } from '../canvas/layout';
+import { BUILT_IN_MACROS } from '../canvas/builtInMacros';
+import { describeModule } from '../canvas/macros';
+import type { ModuleShape } from '../canvas/ModuleShapeUtil';
 import { addPatch, PATCHES } from '../canvas/patches';
 
 const GROUPS: { category: ModuleCategory; label: string }[] = [
@@ -14,24 +17,36 @@ const GROUPS: { category: ModuleCategory; label: string }[] = [
   { category: 'output', label: 'Output' },
 ];
 
-/** Click to add a module at the centre of the view, or drag it onto the canvas. Patches are added whole. */
-export function Palette() {
+const moduleProps = (def: ModuleDefinition): ModuleShape['props'] => ({ moduleType: def.type, params: defaultParams(def) });
+
+/**
+ * Click to add a module at the centre of the view, or drag it onto the canvas.
+ * Patches are added whole. Inside a macro there are also the nodes that make up its interface.
+ */
+export function Palette({ inMacro = false }: { inMacro?: boolean }) {
   const editor = useEditor();
 
   return (
     <aside className="palette" onPointerDown={(e) => e.stopPropagation()}>
+      {inMacro && (
+        <section>
+          <h3>Interface</h3>
+          {INTERFACE_MODULES.map((m) => (
+            <Item key={m.type} label={m.label} description={m.description} props={moduleProps(m)} />
+          ))}
+        </section>
+      )}
+      <section>
+        <h3>Macros</h3>
+        {BUILT_IN_MACROS.map((m) => (
+          <Item key={m.id} label={m.label} description={m.description} props={{ moduleType: MACRO, params: {}, macro: m.content }} />
+        ))}
+      </section>
       {GROUPS.map((g) => (
         <section key={g.category}>
           <h3>{g.label}</h3>
           {MODULES.filter((m) => m.category === g.category).map((m) => (
-            <button
-              key={m.type}
-              className={`palette-item cat-${m.category}`}
-              title={m.description}
-              onPointerDown={(e) => dragToCreate(editor, e, m.type)}
-            >
-              {m.label}
-            </button>
+            <Item key={m.type} label={m.label} description={m.description} props={moduleProps(m)} />
           ))}
         </section>
       ))}
@@ -55,14 +70,23 @@ export function Palette() {
   );
 }
 
-function createModule(editor: Editor, id: TLShapeId, type: string, center: VecLike) {
-  const def = MODULES.find((m) => m.type === type)!;
+function Item({ label, description, props }: { label: string; description: string; props: ModuleShape['props'] }) {
+  const editor = useEditor();
+  return (
+    <button className="palette-item" title={description} onPointerDown={(e) => dragToCreate(editor, e, props)}>
+      {label}
+    </button>
+  );
+}
+
+function createModule(editor: Editor, id: TLShapeId, props: ModuleShape['props'], center: VecLike) {
+  const { width, height } = describeModule({ props } as ModuleShape).layout;
   editor.createShape({
     id,
     type: 'module',
-    x: center.x - getModuleLayout(type).width / 2,
-    y: center.y - getModuleLayout(type).height / 2,
-    props: { moduleType: type, params: defaultParams(def) },
+    x: center.x - width / 2,
+    y: center.y - height / 2,
+    props,
   });
   editor.select(id);
 }
@@ -73,7 +97,7 @@ function createModule(editor: Editor, id: TLShapeId, type: string, center: VecLi
  * translate interaction, so it follows the cursor until released.
  * Adapted from tldraw's workflow starter kit (MIT).
  */
-function dragToCreate(editor: Editor, down: ReactPointerEvent, type: string) {
+function dragToCreate(editor: Editor, down: ReactPointerEvent, props: ModuleShape['props']) {
   if (down.button !== 0) return;
   down.preventDefault();
   const el = down.currentTarget as HTMLElement;
@@ -96,7 +120,7 @@ function dragToCreate(editor: Editor, down: ReactPointerEvent, type: string) {
     const id = createShapeId();
     const markId = editor.markHistoryStoppingPoint('create module');
     const screen = { x: move.clientX, y: move.clientY };
-    createModule(editor, id, type, editor.screenToPage(screen));
+    createModule(editor, id, props, editor.screenToPage(screen));
 
     const info: TLPointerEventInfo = {
       type: 'pointer',
@@ -122,14 +146,14 @@ function dragToCreate(editor: Editor, down: ReactPointerEvent, type: string) {
       onInteractionEnd: 'select',
     });
     // Let the canvas receive the rest of this pointer's events.
-    (document.querySelector('.tl-canvas') as HTMLElement | null)?.setPointerCapture(down.pointerId);
+    (editor.getContainer().querySelector('.tl-canvas') as HTMLElement | null)?.setPointerCapture(down.pointerId);
   };
 
   const onUp = () => {
     cleanUp();
     if (!dragging) {
       editor.markHistoryStoppingPoint('create module');
-      createModule(editor, createShapeId(), type, editor.getViewportPageBounds().center);
+      createModule(editor, createShapeId(), props, editor.getViewportPageBounds().center);
     }
   };
 

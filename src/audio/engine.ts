@@ -3,6 +3,7 @@
  * patch the user edits. The UI never touches Web Audio nodes directly: it
  * hands the engine a new AudioGraph and the engine applies the difference.
  */
+import { insideId } from './compile';
 import { diffGraph, EMPTY_GRAPH, eventRanks, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
 import { depthSpan } from './patchable';
@@ -70,6 +71,8 @@ export class AudioEngine {
 
   private previewId: string | null = null;
   private previewTap: AudioNode | null = null;
+  /** The built node being listened to: for a macro, one of those inside it. */
+  private previewNode: string | undefined;
 
   private sampleBuffer = new Float32Array(32);
 
@@ -175,7 +178,8 @@ export class AudioEngine {
    * note is held, a trigger input briefly after each trigger.
    */
   isGateOpen(nodeId: string, port: string): boolean {
-    const events = this.gateEvents.get(`${nodeId}:${port}`);
+    // A macro's socket is the interface node behind it.
+    const events = this.gateEvents.get(this.modules.has(nodeId) ? `${nodeId}:${port}` : `${insideId(nodeId, port)}:in`);
     if (!events) return false;
     const now = this.now();
     let held = 0;
@@ -191,8 +195,13 @@ export class AudioEngine {
   /**
    * An analyser showing what a module produces, or what comes out of one of its
    * ports. Output modules show the main mix. Null before the engine starts.
+   * For a macro, that's what its first audio output, or the given one, puts out.
    */
   getAnalyser(nodeId: string, portId?: string): AnalyserNode | null {
+    if (!this.modules.has(nodeId)) {
+      const inside = portId === undefined ? this.built.monitors?.[nodeId] : insideId(nodeId, portId);
+      return inside && this.modules.has(inside) ? this.getAnalyser(inside) : null;
+    }
     const live = this.modules.get(nodeId);
     if (!this.ctx || !live) return null;
     const def = getModule(live.node.type);
@@ -219,7 +228,7 @@ export class AudioEngine {
 
     for (const e of diff.removedEdges) this.connect(e, false);
     for (const n of diff.removedNodes) {
-      if (n.id === this.previewId) this.clearPreviewTap();
+      if (n.id === this.previewNode) this.clearPreviewTap();
       const live = this.modules.get(n.id);
       live?.instance.dispose();
       for (const a of Object.values(live?.analysers ?? {})) a.disconnect();
@@ -264,8 +273,8 @@ export class AudioEngine {
     this.built = this.wanted;
     this.rebuildEventRoutes();
     this.updatePatched();
-    const touched = (n: GraphNode) => n.id === this.previewId;
-    if (diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
+    const touched = (n: GraphNode) => n.id === this.previewNode;
+    if (this.previewNode !== this.findPreviewNode() || diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
   }
 
   /** Applies base value + cable to parameters that have no AudioParam. */
@@ -345,10 +354,15 @@ export class AudioEngine {
     }
   }
 
+  private findPreviewNode(): string | undefined {
+    return this.previewId ? (this.built.monitors?.[this.previewId] ?? this.previewId) : undefined;
+  }
+
   private updatePreview() {
     const ctx = this.ctx!;
     this.clearPreviewTap();
-    const live = this.previewId ? this.modules.get(this.previewId) : undefined;
+    this.previewNode = this.findPreviewNode();
+    const live = this.previewNode ? this.modules.get(this.previewNode) : undefined;
     const tap = live && monitorOf(live);
     if (tap) {
       tap.connect(this.previewBus);

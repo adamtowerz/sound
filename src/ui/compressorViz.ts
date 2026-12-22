@@ -3,12 +3,13 @@
  *
  * - Top: the last few seconds of level. The solid body is what comes out, the
  *   highlighted part above it is what's being turned down, so the top edge of
- *   the two together is what went in. The dashed line is the threshold.
+ *   the two together is what went in. (Turning up, it's the other way round:
+ *   the highlighted part is what's been added.) The dashed line is the threshold.
  * - Bottom: the curve, input level across and output level up. The diagonal
  *   is "no change"; the drop from it to the dot is the reduction right now.
  *   The same thing is written out beside it.
  */
-import { outputLevel } from '../audio/dsp/compressor';
+import { liftedLevel, outputLevel } from '../audio/dsp/compressor';
 import { COLORS, setFont } from './signal';
 
 const FLOOR = -60;
@@ -24,6 +25,8 @@ export interface CompressorLevels {
   threshold: number;
   ratio: number;
   sidechained: boolean;
+  /** Turning quiet signals up rather than loud ones down. */
+  upward?: boolean;
 }
 
 export type CompressorHistory = CompressorLevels[];
@@ -70,17 +73,18 @@ function drawLevels(g: CanvasRenderingContext2D, width: number, height: number, 
   const edge = (key: 'input' | 'output' | 'level') => history.forEach((h, i) => (i ? g.lineTo(x(i), y(h[key])) : g.moveTo(x(i), y(h[key]))));
 
   if (history.length > 1) {
-    // What comes out.
+    // What comes out, or as much of it as came in.
     g.beginPath();
-    edge('output');
+    if (now.upward) history.forEach((h, i) => g.lineTo(x(i), y(Math.min(h.input, h.output))));
+    else edge('output');
     g.lineTo(width, height);
     g.lineTo(x(0), height);
     g.closePath();
     g.fillStyle = BODY;
     g.fill();
-    // What's turned down: from the output up to the input.
+    // What's changed: between the output and the input.
     g.beginPath();
-    edge('input');
+    edge(now.upward ? 'output' : 'input');
     for (let i = history.length - 1; i >= 0; i--) g.lineTo(x(i), y(Math.min(history[i].input, history[i].output)));
     g.closePath();
     g.fillStyle = REMOVED;
@@ -120,8 +124,8 @@ function drawLevels(g: CanvasRenderingContext2D, width: number, height: number, 
     g.fillText(text, kx + 10, 12.5);
     kx += 20 + g.measureText(text).width;
   };
-  key('Out', BODY);
-  key('Turned down', REMOVED);
+  key(now.upward ? 'In' : 'Out', BODY);
+  key(now.upward ? 'Turned up' : 'Turned down', REMOVED);
   if (now.sidechained) key('Side', COLORS.bright, true);
 }
 
@@ -161,7 +165,7 @@ function drawCurve(g: CanvasRenderingContext2D, top: number, width: number, heig
   g.strokeStyle = COLORS.text;
   g.lineWidth = 1.5;
   g.beginPath();
-  for (let db = FLOOR; db <= 0; db += 0.5) g.lineTo(x(db), y(outputLevel(db, threshold, ratio)));
+  for (let db = FLOOR; db <= 0; db += 0.5) g.lineTo(x(db), y((now.upward ? liftedLevel : outputLevel)(db, threshold, ratio)));
   g.stroke();
 
   if (level > FLOOR) {
@@ -182,12 +186,12 @@ function drawCurve(g: CanvasRenderingContext2D, top: number, width: number, heig
   // The same settings in words.
   const tx = x0 + size + 10;
   const lines: [string, string][] = [
-    [now.sidechained ? 'Side above' : 'Above', COLORS.dim],
+    [`${now.sidechained ? 'Side ' : ''}${now.upward ? 'below' : 'above'}`.replace(/^./, (c) => c.toUpperCase()), COLORS.dim],
     [dbText(threshold), COLORS.text],
     [`${ratio.toFixed(1)} dB in`, COLORS.dim],
     ['→ 1 dB out', COLORS.dim],
-    ['Turned down', COLORS.dim],
-    [dbText(Math.max(0, reduction)), COLORS.bright],
+    [now.upward ? 'Turned up' : 'Turned down', COLORS.dim],
+    [dbText(Math.max(0, now.upward ? -reduction : reduction)), COLORS.bright],
   ];
   lines.forEach(([text, colour], i) => {
     g.fillStyle = colour;

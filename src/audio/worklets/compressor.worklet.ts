@@ -1,5 +1,5 @@
 /**
- * The Compressor module's audio thread. Input 0 is the signal, input 1 the
+ * The Compressor's and Upward compressor's audio thread. Input 0 is the signal, input 1 the
  * sidechain, both stereo; output 0 is the compressed signal, output 1 the gain reduction
  * as a 0–1 control signal. The main thread says whether the sidechain is
  * patched (an input wired through a node always carries channels, even
@@ -20,7 +20,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  private core = new CompressorCore(sampleRate);
+  private core: CompressorCore;
   private sidePatched = false;
   private running = true;
   private sinceReport = 0;
@@ -29,6 +29,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
   constructor(options?: AudioWorkletNodeOptions) {
     super(options);
+    this.core = new CompressorCore(sampleRate, options?.processorOptions?.upward);
     this.port.onmessage = (e: MessageEvent<{ sidePatched?: boolean; stop?: boolean }>) => {
       if (e.data.sidePatched !== undefined) this.sidePatched = e.data.sidePatched;
       if (e.data.stop) this.running = false;
@@ -53,7 +54,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     peaks.input = peakOf(input, peaks.input);
     peaks.output = peakOf(out, peaks.output);
     if (side) peaks.side = peakOf(side, peaks.side);
-    peaks.reduction = Math.max(peaks.reduction, this.core.reduction);
+    // The furthest it's gone from leaving the signal alone, either way.
+    if (Math.abs(this.core.reduction) > Math.abs(peaks.reduction)) peaks.reduction = this.core.reduction;
 
     this.sinceReport += out[0].length;
     if (this.sinceReport >= REPORT_EVERY) {
