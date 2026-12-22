@@ -36,6 +36,8 @@ export const arranger: ModuleDefinition = {
     { id: 'stepLength', label: 'Step len', type: 'number', min: 1, max: 64, default: 16, integer: true },
     { id: 'entry', label: 'On switch', type: 'enum', options: ['restart', 'resume'], default: 'restart' },
   ],
+  // Nothing choosing: every lane gets the clock.
+  bypass: Object.fromEntries(LANES.map((lane) => [lane.toLowerCase(), 'clock'])),
   create({ ctx, emit }, initial) {
     const p = { ...initial };
     let sequence = parsePattern(String(p.sequence));

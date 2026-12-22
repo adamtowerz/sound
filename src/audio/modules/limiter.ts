@@ -22,6 +22,7 @@ export const limiter: ModuleDefinition = {
     { id: 'release', label: 'Release', type: 'number', min: 0.005, max: 1, default: 0.1, scale: 'log', unit: 's' },
     { id: 'lookahead', label: 'Look-ahead', type: 'number', min: 0, max: MAX_LOOKAHEAD, default: 0.005, unit: 's' },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const node = new AudioWorkletNode(ctx, 'limiter', {
       numberOfOutputs: 2,

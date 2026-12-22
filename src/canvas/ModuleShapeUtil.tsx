@@ -31,7 +31,7 @@ import { getModuleLayout, HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type R
 import { Port } from './Port';
 declare module 'tldraw' {
   export interface TLGlobalShapePropsMap {
-    module: { moduleType: string; params: ParamValues };
+    module: { moduleType: string; params: ParamValues; disabled?: boolean };
   }
 }
 
@@ -43,6 +43,8 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
   static override props: RecordProps<ModuleShape> = {
     moduleType: T.string,
     params: T.dict(T.string, T.or(T.number, T.string)),
+    // Optional, so documents saved before it existed still load.
+    disabled: T.boolean.optional(),
   };
 
   getDefaultProps(): ModuleShape['props'] {
@@ -143,16 +145,17 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
     },
   };
 
-  const warn = isWarning(def, params);
+  const disabled = !!shape.props.disabled;
+  const warn = !disabled && isWarning(def, params);
   const live = (id: string) => liveValue(def, params, connections.inputs, id);
   const { band } = layout;
 
   return (
     <HTMLContainer
-      className={`module ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}
+      className={`module ${selected ? 'selected' : ''} ${warn ? 'warn' : ''} ${disabled ? 'disabled' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <ModuleHeader def={def} nodeId={shape.id} params={params} liveValue={live} previewing={previewing} warn={warn} />
+      <ModuleHeader def={def} nodeId={shape.id} params={params} liveValue={live} previewing={previewing} warn={warn} disabled={disabled} />
       <div className="knob-column interactive" {...controlProps}>
         {layout.rows.map((row) => (
           <div className="row" key={row.id} style={{ top: row.y - KNOB_Y - HEADER_HEIGHT, height: ROW_HEIGHT }}>
@@ -263,7 +266,7 @@ function isWarning(def: ModuleDefinition, params: ParamValues) {
 }
 
 /** Status light, name, and one live readout. */
-function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; liveValue(id: string): number; previewing: boolean; warn: boolean }) {
+function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, disabled }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; liveValue(id: string): number; previewing: boolean; warn: boolean; disabled: boolean }) {
   const led = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const paramsRef = useRef(params);
@@ -281,9 +284,10 @@ function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn }: { de
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
     if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
     if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
+    if (disabled) activity = 0;
     const color = warn ? COLORS.warning : activityColor('#3A424C', COLORS.bright, activity * 1.4);
     if (led.current && color !== light.current) led.current.style.background = light.current = color;
-    const value = readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
+    const value = disabled ? 'Disabled' : readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
   });
 

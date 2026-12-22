@@ -51,10 +51,29 @@ export function ContextMenu(props: TLUiContextMenuProps) {
 
   return (
     <DefaultContextMenu {...props}>
+      <DisableMenuGroup />
       {module && <ModuleMenuGroup module={module} />}
       <CableMenuGroup />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
+  );
+}
+
+/** Switches every selected module off, or back on if they're all off already. */
+function DisableMenuGroup() {
+  const editor = useEditor();
+  const modules = useValue('selected modules', () => editor.getSelectedShapes().filter((s) => editor.isShapeOfType(s, 'module')), [editor]);
+  if (!modules.length) return null;
+  const disabled = modules.some((m) => !m.props.disabled);
+  const label = `${disabled ? 'Disable' : 'Enable'}${modules.length > 1 ? ` ${modules.length} modules` : ''}`;
+  const toggle = () => {
+    editor.markHistoryStoppingPoint('toggle-disabled');
+    editor.updateShapes(modules.map((m) => ({ id: m.id, type: 'module' as const, props: { disabled } })));
+  };
+  return (
+    <TldrawUiMenuGroup id="disable">
+      <TldrawUiMenuItem id="toggle-disabled" label={label} onSelect={toggle} />
+    </TldrawUiMenuGroup>
   );
 }
 

@@ -13,6 +13,7 @@ export const delay: ModuleDefinition = {
     { id: 'feedback', label: 'Feedback', type: 'number', min: 0, max: 0.95, default: 0.35 },
     { id: 'mix', label: 'Mix', type: 'number', min: 0, max: 1, default: 0.3 },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const input = new GainNode(ctx);
     const out = new GainNode(ctx);

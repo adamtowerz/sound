@@ -25,6 +25,7 @@ export const valve: ModuleDefinition = {
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'trigger' }],
   params: [{ id: 'entry', label: 'On open', type: 'enum', options: ['restart', 'resume'], default: 'restart' }],
+  bypass: { out: 'clock' },
   create({ ctx, emit }, initial) {
     const p = { ...initial };
     let openPatched = false;

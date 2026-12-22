@@ -33,6 +33,7 @@ export const compressor: ModuleDefinition = {
     { id: 'attack', label: 'Attack', type: 'number', min: 0.0001, max: 0.5, default: 0.01, scale: 'log', unit: 's' },
     { id: 'release', label: 'Release', type: 'number', min: 0.005, max: 2, default: 0.15, scale: 'log', unit: 's' },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const node = new AudioWorkletNode(ctx, COMPRESSOR_PROCESSOR, {
       numberOfInputs: 2,

@@ -22,6 +22,14 @@ describe('diffGraph', () => {
     expect(d.addedEdges).toEqual([]);
   });
 
+  it('reports modules switched on or off, without rebuilding them', () => {
+    const off = { ...osc, disabled: true };
+    const d = diffGraph({ nodes: [osc, out], edges: [wire] }, { nodes: [off, { ...out, disabled: false }], edges: [wire] });
+    expect(d.toggledNodes).toEqual([off]);
+    expect([d.addedNodes, d.removedNodes, d.addedEdges, d.removedEdges]).toEqual([[], [], [], []]);
+    expect(diffGraph({ nodes: [off], edges: [] }, { nodes: [osc], edges: [] }).toggledNodes).toEqual([osc]);
+  });
+
   it('is empty when nothing changed', () => {
     const g: AudioGraph = { nodes: [osc, out], edges: [wire] };
     const d = diffGraph(g, { nodes: [...g.nodes], edges: [{ ...wire }] });
