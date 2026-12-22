@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cablePath, cableSegments, CLIP_PITCH, nearestOn, pointOn, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Member, type Point } from './cable';
+import { cablePath, cableSegments, CLIP_PITCH, nearestOn, pointOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Member, type Point } from './cable';
 
 const port = (x: number, y: number): Anchor => ({ x, y, dx: 1, dy: 0 });
 
@@ -71,5 +71,35 @@ describe('clip slots', () => {
     const m = (id: string, y: number): Member => ({ id, source: { x: 0, y }, destination: { x: 100, y: 0 } });
     expect(slotOrder([m('b', 50), m('a', 10)], { x: 50, y: 0 }, 'horizontal')).toEqual(['a', 'b']);
     expect(slotOrder([m('a', 10), m('b', 50)], { x: 50, y: 0 }, 'horizontal')).toEqual(['a', 'b']);
+  });
+});
+
+describe('ribbons', () => {
+  const clip = (axis: ClipAxis, sign: number, i: number): Anchor => {
+    const at = (i - 1.5) * CLIP_PITCH;
+    return axis === 'horizontal' ? { x: 0, y: at, dx: sign, dy: 0 } : { x: at, y: 0, dx: 0, dy: sign };
+  };
+  const spots = (s: ReturnType<typeof cableSegments>[number]) => Array.from({ length: 41 }, (_, i) => pointOn(s, i / 40));
+
+  // A cable is 2.2 wide, so any closer than that and they'd merge.
+  it.each([
+    ['level', 'horizontal', 1, port(300, 10)],
+    ['steep', 'horizontal', 1, port(200, -300)],
+    ['doubling back', 'horizontal', -1, port(-200, 300)],
+    ['down out of a turned clip', 'vertical', 1, port(300, 300)],
+    ['up out of a turned clip', 'vertical', -1, port(300, -300)],
+  ] as const)('stay side by side until just before the port: %s', (_, axis, sign, to) => {
+    const runs = [0, 1, 2, 3].map((i) => ribbonSegments(to, 'destination', clip(axis, sign, i), i, 4));
+    for (const run of runs) expect(run[1][3]).toMatchObject({ x: to.x, y: to.y });
+    for (let i = 1; i < 4; i++) {
+      const [a, b] = [spots(runs[i - 1][0]), spots(runs[i][0])];
+      expect(Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p.x - q.x, p.y - q.y))))).toBeGreaterThan(2.4);
+    }
+  });
+
+  it('do the same leaving a port they share', () => {
+    const runs = [0, 1].map((i) => ribbonSegments(port(-300, 0), 'source', clip('horizontal', 1, i + 1), i, 2));
+    for (const run of runs) expect(run[0][0]).toMatchObject({ x: -300, y: 0 });
+    expect(runs[1][0][3].y - runs[0][0][3].y).toBeCloseTo(3.4);
   });
 });

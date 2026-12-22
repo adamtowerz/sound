@@ -34,9 +34,10 @@ function between(a: Anchor, b: Anchor): Segment {
   const vx = b.x - a.x;
   const vy = b.y - a.y;
   /** How far to follow an anchor's direction before bending; doubling back needs a loop, but a small one. */
+  const least = Math.min(14, Math.hypot(vx, vy) / 2);
   const reach = (d: Anchor) => {
     const along = vx * d.dx + vy * d.dy;
-    return along > 0 ? Math.max(14, along * 0.5) : Math.min(80, -along * 0.5 + 24);
+    return along > 0 ? Math.max(least, along * 0.5) : Math.min(80, -along * 0.5 + 24);
   };
   const ra = reach(a);
   const rb = reach(b);
@@ -109,4 +110,46 @@ export function slotAnchor(clip: Point, axis: ClipAxis, index: number, count: nu
   return axis === 'horizontal'
     ? { x: clip.x, y: clip.y + offset, dx: next.x >= previous.x ? 1 : -1, dy: 0 }
     : { x: clip.x + offset, y: clip.y, dx: 0, dy: next.y >= previous.y ? 1 : -1 };
+}
+
+/** Space between cables in a ribbon: snug, but still separate lines. */
+export const RIBBON_PITCH = 3.4;
+
+/** How far from their port the cables of a ribbon close up. */
+const GATHER = 28;
+
+/**
+ * A cable's path between a clip and a port it shares with others from that clip.
+ * They run side by side until just outside the port and only then close onto
+ * it, so they read as a ribbon rather than a long wedge. `index` is the cable's
+ * place among the `count` sharing the port, in the clip's order.
+ */
+export function ribbonSegments(port: Anchor, end: 'source' | 'destination', clip: Anchor, index: number, count: number): Segment[] {
+  // Keep each cable on the same side of the ribbon as it turns: cables always
+  // pass a port heading right, but may run through the clip any way.
+  const side = (index - (count - 1) / 2) * (clip.dx < 0 || clip.dy > 0 ? -1 : 1);
+  const away = Math.min(GATHER, Math.hypot(clip.x - port.x, clip.y - port.y) / 3);
+  const gather: Anchor = { x: port.x + (end === 'source' ? away : -away), y: port.y + side * RIBBON_PITCH, dx: 1, dy: 0 };
+  return end === 'source'
+    ? [between(port, gather), alongside(between(gather, clip), side * RIBBON_PITCH, side * CLIP_PITCH)]
+    : [alongside(between(clip, gather), side * CLIP_PITCH, side * RIBBON_PITCH), between(gather, port)];
+}
+
+/**
+ * Bends a cable so it keeps its distance from its neighbours through a curve;
+ * the same curve merely shifted would close up wherever it runs at an angle.
+ * `from` and `to` are how far right of the ribbon's middle it starts and ends.
+ */
+function alongside([a, c1, c2, b]: Segment, from: number, to: number): Segment {
+  const right = (p: Point, q: Point): Point => {
+    const length = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: -(q.y - p.y) / length, y: (q.x - p.x) / length };
+  };
+  const middle = right(c1, c2);
+  // Moves a corner of the curve's outline to where the shifted sides meet.
+  const corner = (c: Point, side: Point, distance: number): Point => {
+    const facing = Math.max(0.5, 1 + side.x * middle.x + side.y * middle.y);
+    return { x: c.x + distance * ((side.x + middle.x) / facing - side.x), y: c.y + distance * ((side.y + middle.y) / facing - side.y) };
+  };
+  return [a, corner(c1, right(a, c1), from), corner(c2, right(c2, b), to), b];
 }

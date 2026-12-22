@@ -3,7 +3,7 @@
  * bound to each clip it runs through; the audio engine never sees them.
  */
 import { BindingUtil, createComputedCache, createShapeId, EditorAtom, T, type Editor, type TLBinding, type TLShape, type TLShapeId, type VecLike } from 'tldraw';
-import { cableSegments, nearestOn, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Point } from './cable';
+import { cablePath, cableSegments, nearestOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Point, type Segment } from './cable';
 import type { ClipShape } from './ClipShapeUtil';
 import { getBindingPagePoint, getWireBindings } from './WireBindingUtil';
 import type { WireShape } from './WireShapeUtil';
@@ -74,32 +74,102 @@ export function getClipWires(editor: Editor, clip: TLShapeId): TLShapeId[] {
   return clipSlots.get(editor, clip) ?? [];
 }
 
-/** Everything a wire passes through, on the page. */
-export function getWireAnchors(editor: Editor, wireId: TLShapeId): Anchor[] {
+/** Everything a wire passes through, on the page: its source port, its clips, its destination port. */
+function getWirePoints(editor: Editor, wireId: TLShapeId): Point[] {
   const ends = getWireEnds(editor, wireId);
   if (!ends) return [];
-  const clips = getWireClips(editor, wireId).flatMap((b) => {
-    const clip = editor.getShape(b.toId);
-    return isClip(clip) ? [clip] : [];
-  });
-  const stops: Point[] = [ends.source, ...clips, ends.destination];
-  const anchors: Anchor[] = [
-    { ...ends.source, dx: 1, dy: 0 },
-    ...clips.map((clip, i) => {
-      const slots = getClipWires(editor, clip.id);
-      return slotAnchor(clip, clip.props.axis, slots.indexOf(wireId), slots.length, stops[i], stops[i + 2]);
-    }),
-    { ...ends.destination, dx: 1, dy: 0 },
-  ];
+  return [ends.source, ...getWireClips(editor, wireId).flatMap((b) => editor.getShape(b.toId) ?? []), ends.destination];
+}
 
+/** The same, as anchors: with the wire's own slot in each clip, and the way it's heading there. */
+function getWireStops(editor: Editor, wireId: TLShapeId): Anchor[] {
+  const points = getWirePoints(editor, wireId);
+  return points.map((point, i) => {
+    const clip = getWireClips(editor, wireId)[i - 1] && editor.getShape(getWireClips(editor, wireId)[i - 1].toId);
+    if (!isClip(clip)) return { x: point.x, y: point.y, dx: 1, dy: 0 };
+    const slots = getClipWires(editor, clip.id);
+    // Wires leaving together head the same way, wherever each has come from.
+    const route = getWireRoute(editor, wireId);
+    const from = getRibbon(editor, wireId, i).map((id) => (id === wireId ? points[i - 1] : getWirePoints(editor, id)[getWireRoute(editor, id).indexOf(route[i]) - 1]));
+    const previous = { x: from.reduce((s, p) => s + p.x, 0) / from.length, y: from.reduce((s, p) => s + p.y, 0) / from.length };
+    return slotAnchor(clip, clip.props.axis, slots.indexOf(wireId), slots.length, previous, points[i + 1]);
+  });
+}
+
+/** What a wire joins, in order: its source port, the clips it runs through, its destination port. */
+function getWireRoute(editor: Editor, wireId: TLShapeId): string[] {
+  const { start, end } = getWireBindings(editor, wireId);
+  // A loose end is shared with nothing.
+  const port = (b: typeof start, terminal: string) => (b ? `${b.toId} ${b.props.portId}` : `${wireId} ${terminal}`);
+  return [port(start, 'start'), ...getWireClips(editor, wireId).map((b) => b.toId), port(end, 'end')];
+}
+
+/**
+ * The wires making the same leg of a route as this one (itself included), in
+ * their clip's order: out of the same clip and on to the same port or clip, or
+ * into the same clip from the same port.
+ */
+function getRibbon(editor: Editor, wireId: TLShapeId, leg: number): TLShapeId[] {
+  const clips = getWireClips(editor, wireId);
+  const pulled = pulledWire.get(editor)?.wireId;
+  if (!clips.length || pulled === wireId) return [wireId];
+  const [from, to] = getWireRoute(editor, wireId).slice(leg, leg + 2);
+  return getClipWires(editor, clips[Math.max(0, leg - 1)].toId).filter((id) => {
+    if (id === pulled) return false;
+    const route = getWireRoute(editor, id);
+    const at = route.indexOf(from);
+    return at >= 0 && route[at + 1] === to;
+  });
+}
+
+/** A wire's path on the page, one leg between each pair of stops. */
+function getWireLegs(editor: Editor, wireId: TLShapeId): Segment[][] {
+  const stops = getWireStops(editor, wireId);
+  if (stops.length < 2) return [];
   const pull = pulledWire.get(editor);
-  if (pull?.wireId === wireId) {
-    const at = nearestOn(cableSegments(anchors), pull.point).segment;
-    const [a, b] = [anchors[at], anchors[at + 1]];
-    const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    anchors.splice(at + 1, 0, { ...pull.point, dx: (b.x - a.x) / length, dy: (b.y - a.y) / length });
-  }
-  return anchors;
+  if (stops.length === 2 && pull?.wireId !== wireId) return [cableSegments(stops)];
+  const at = pull?.wireId === wireId ? nearestOn(cableSegments(stops), pull.point).segment : -1;
+  const last = stops.length - 2;
+  return stops.slice(1).map((b, leg) => {
+    const a = stops[leg];
+    if (pull && leg === at) {
+      const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return cableSegments([a, { ...pull.point, dx: (b.x - a.x) / length, dy: (b.y - a.y) / length }, b]);
+    }
+    const ribbon = leg === 0 || leg === last ? getRibbon(editor, wireId, leg) : [];
+    if (ribbon.length > 1) {
+      const index = ribbon.indexOf(wireId);
+      return leg === 0 ? ribbonSegments(a, 'source', b, index, ribbon.length) : ribbonSegments(b, 'destination', a, index, ribbon.length);
+    }
+    return cableSegments([a, b]);
+  });
+}
+
+/** A wire's whole path, on the page. */
+export function getWireSegments(editor: Editor, wireId: TLShapeId): Segment[] {
+  return getWireLegs(editor, wireId).flat();
+}
+
+/**
+ * The casing a wire draws, on the page. Casings separate cables that cross, but
+ * would cut cables running together into slivers as they close up. So where
+ * wires form a ribbon, the one at the back draws the casing for them all.
+ */
+export function getWireCasing(editor: Editor, wireId: TLShapeId): string {
+  const behind = (a: TLShapeId, b: TLShapeId) => {
+    const [i, j] = [editor.getShape(a)?.index ?? '', editor.getShape(b)?.index ?? ''];
+    return i < j || (i === j && a < b);
+  };
+  return getWireLegs(editor, wireId)
+    .flatMap((own, leg) => {
+      const ribbon = getRibbon(editor, wireId, leg);
+      if (ribbon.length < 2) return [own];
+      if (ribbon.some((id) => id !== wireId && behind(id, wireId))) return [];
+      const to = getWireRoute(editor, wireId)[leg + 1];
+      return ribbon.map((id) => getWireLegs(editor, id)[getWireRoute(editor, id).indexOf(to) - 1]);
+    })
+    .map(cablePath)
+    .join(' ');
 }
 
 /** Whether a wire is picked out: selected itself, or held by a selected clip. */
@@ -121,7 +191,7 @@ export function addToClip(editor: Editor, clipId: TLShapeId, wires: TLShapeId[])
   for (const wire of wires) {
     const route = getWireClips(editor, wire);
     if (route.some((b) => b.toId === clipId)) continue;
-    const at = nearestOn(cableSegments(getWireAnchors(editor, wire)), clip).segment;
+    const at = nearestOn(cableSegments(getWireStops(editor, wire)), clip).segment;
     const before = route[at - 1]?.props.order ?? (route[at]?.props.order ?? 0) - 2;
     const after = route[at]?.props.order ?? before + 2;
     editor.createBinding({ type: 'clip', fromId: wire, toId: clipId, props: { order: (before + after) / 2 } });
@@ -138,7 +208,7 @@ export function removeFromClips(editor: Editor, wires: TLShapeId[]) {
  */
 export function clipWires(editor: Editor, wires: TLShapeId[], point?: Point): TLShapeId | null {
   if (!wires.length) return null;
-  const paths = wires.map((id) => cableSegments(getWireAnchors(editor, id)));
+  const paths = wires.map((id) => getWireSegments(editor, id));
   const near = 120 / editor.getZoomLevel();
   const pointed = point && paths.some((path) => nearestOn(path, point).distance < near);
   const mean = (points: Point[]) => ({ x: points.reduce((s, p) => s + p.x, 0) / points.length, y: points.reduce((s, p) => s + p.y, 0) / points.length });

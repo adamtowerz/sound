@@ -23,8 +23,8 @@ import { engine } from '../audio/engine';
 import { getModule } from '../audio/modules';
 import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, latest, levels, meterUnit } from '../ui/signal';
-import { cablePath, cableSegments, pointOn, type Segment } from './cable';
-import { addToClip, getClipAt, getWireAnchors, isWireLit, pulledWire } from './clips';
+import { cablePath, pointOn, type Segment } from './cable';
+import { addToClip, getClipAt, getWireCasing, getWireSegments, isWireLit, pulledWire } from './clips';
 import type { Terminal } from './layout';
 import { plugType } from './Port';
 import { getPortAtPoint, getWireKind, updatePortState } from './ports';
@@ -80,7 +80,7 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
   }
 
   getGeometry(wire: WireShape) {
-    const segments = getWireSegments(this.editor, wire);
+    const segments = getLocalSegments(this.editor, wire);
     if (segments.length === 1) {
       const [start, cp1, cp2, end] = segments[0].map(Vec.From);
       return new CubicBezier2d({ start, cp1, cp2, end });
@@ -90,7 +90,7 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
   }
 
   override getHandles(wire: WireShape): TLHandle[] {
-    const segments = getWireSegments(this.editor, wire);
+    const segments = getLocalSegments(this.editor, wire);
     const start = segments[0][0];
     const end = segments[segments.length - 1][3];
     return [
@@ -156,7 +156,7 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
   }
 
   getIndicatorPath(wire: WireShape) {
-    return new Path2D(cablePath(getWireSegments(this.editor, wire)));
+    return new Path2D(cablePath(getLocalSegments(this.editor, wire)));
   }
 }
 
@@ -167,7 +167,8 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
  */
 function Wire({ wire }: { wire: WireShape }) {
   const editor = useEditor();
-  const d = useValue('wire path', () => cablePath(getWireSegments(editor, wire)), [editor, wire]);
+  const d = useValue('wire path', () => cablePath(getLocalSegments(editor, wire)), [editor, wire]);
+  const casing = useValue('wire casing', () => getWireCasing(editor, wire.id), [editor, wire.id]);
   const style = useValue('wire style', () => getWireStyle(editor, wire.id), [editor, wire.id]);
   const selected = useValue('wire selected', () => isWireLit(editor, wire.id), [editor, wire.id]);
   const core = useRef<SVGPathElement>(null);
@@ -191,7 +192,7 @@ function Wire({ wire }: { wire: WireShape }) {
 
   return (
     <SVGContainer className={`wire plug-${style.type} ${selected ? 'selected' : ''}`}>
-      <path className="wire-casing" d={d} />
+      <path className="wire-casing" d={casing} transform={`translate(${-wire.x} ${-wire.y})`} />
       <path className="wire-core" d={d} ref={core} />
     </SVGContainer>
   );
@@ -211,8 +212,7 @@ function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' |
 }
 
 /** The wire's path in its own space. */
-function getWireSegments(editor: Editor, wire: WireShape): Segment[] {
+function getLocalSegments(editor: Editor, wire: WireShape): Segment[] {
   const toShape = Mat.Inverse(editor.getShapePageTransform(wire));
-  // Wires are never rotated, so directions are the same in both spaces.
-  return cableSegments(getWireAnchors(editor, wire.id).map((a) => ({ ...a, ...Mat.applyToPoint(toShape, a).toJson() })));
+  return getWireSegments(editor, wire.id).map((s) => s.map((p) => Mat.applyToPoint(toShape, p).toJson()) as Segment);
 }
