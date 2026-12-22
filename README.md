@@ -57,6 +57,9 @@ passed to `<Tldraw licenseKey=…>`.
   one cable both steps and lines up whatever it drives (RESET also sends the
   reset alone). Everything that steps is clocked from it, so it all stays in
   time.
+- **Watch an oscillator's pitch** under its waveform: the last second and a half,
+  one line per note, including what cables into FM and DETUNE are doing to it.
+  Modulation too fast to follow is shaded over the range it covers.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
   into it): click a cell to add a note to that step (several in one
   step play together as a chord), dragging right to hold it for longer. Drag a
