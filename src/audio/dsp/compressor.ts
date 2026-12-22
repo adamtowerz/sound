@@ -36,27 +36,32 @@ export class CompressorCore {
   constructor(private sampleRate: number) {}
 
   /**
-   * Compresses `input` into `output`. The detector listens to `side` when
-   * given, else to `input`. `gr` (optional) receives how much the gain is
+   * Compresses `inputs` into `outputs`, one array per channel. The detector
+   * listens to `side` when given, else to the input: whichever channel is
+   * loudest, turning them all down together so the stereo image holds still.
+   * `gr` (optional) receives how much the gain is
    * turned down, 0 (none) to 1 (silenced). Params may change per sample.
    */
   process(
-    input: Float32Array,
-    output: Float32Array,
+    inputs: Float32Array[],
+    outputs: Float32Array[],
     params: (i: number) => CompressorParams,
-    side?: Float32Array,
+    side?: Float32Array[],
     gr?: Float32Array,
   ) {
     const sr = this.sampleRate;
-    for (let i = 0; i < output.length; i++) {
+    const heard = side ?? inputs;
+    for (let i = 0; i < outputs[0].length; i++) {
       const p = params(i);
-      const level = toDb(side ? side[i] : input[i]);
+      let peak = 0;
+      for (let c = 0; c < heard.length; c++) peak = Math.max(peak, Math.abs(heard[c][i]));
+      const level = toDb(peak);
       const target = level - outputLevel(level, p.threshold, Math.max(1, p.ratio));
       const time = target > this.reduction ? p.attack : p.release;
       const coef = Math.exp(-1 / (Math.max(1e-5, time) * sr));
       this.reduction = coef * this.reduction + (1 - coef) * target;
       const gain = 10 ** (-this.reduction / 20);
-      output[i] = (input[i] ?? 0) * gain;
+      for (let c = 0; c < outputs.length; c++) outputs[c][i] = (inputs[c]?.[i] ?? 0) * gain;
       if (gr) gr[i] = 1 - gain;
     }
   }

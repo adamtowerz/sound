@@ -183,7 +183,7 @@ function Wire({ wire }: { wire: WireShape }) {
 
   useFrame(wire.id, (_, settle) => {
     if (!settle || !core.current) return;
-    const analyser = style.source ? engine.getAnalyser(style.source) : null;
+    const analyser = style.source ? engine.getAnalyser(style.source, style.port) : null;
     const level = !analyser ? 0 : style.type === 'audio' ? meterUnit(levels(analyser).rms) : Math.min(1, Math.abs(latest(analyser)));
     const color = activityColor(COLORS.cable, COLORS.cableHot, 0.15 + level * 0.85);
     // Repainting a cable repaints everything within its reach, so only when it's changed.
@@ -198,8 +198,8 @@ function Wire({ wire }: { wire: WireShape }) {
   );
 }
 
-/** Signal type (as drawn) and the module feeding the wire. */
-function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId } {
+/** Signal type (as drawn), and the module and port feeding the wire. */
+function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId; port?: string } {
   const { start, end } = getWireBindings(editor, wire);
   const kind = getWireKind(editor, wire);
   let type: 'audio' | 'cv' | 'gate' = kind === 'audio' ? 'audio' : 'gate';
@@ -208,7 +208,7 @@ function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' |
     const port = getModule(target.props.moduleType)?.inputs.find((p) => p.id === end.props.portId);
     if (port) type = plugType(port);
   }
-  return { type, source: start?.toId };
+  return { type, source: start?.toId, port: start?.props.portId };
 }
 
 /** The wire's path in its own space. */

@@ -97,6 +97,8 @@ export interface ModuleInstance {
   inputs: Record<string, AudioNode>;
   /** Audio outputs, keyed by port id. */
   outputs: Record<string, AudioNode>;
+  /** What the module's meters and solo listen to; its first audio output unless given. */
+  monitor?: AudioNode;
   setParam(id: string, value: ParamValue): void;
   /** Receives events arriving on `note` and `trigger` inputs. */
   onEvent?(port: string, event: ModuleEvent): void;

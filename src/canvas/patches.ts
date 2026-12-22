@@ -168,8 +168,36 @@ const supersawSong: Patch = {
   },
 };
 
+/**
+ * A Crossover with a Compressor and an Amp (its makeup gain) on each band, put
+ * back together into a Limiter. A part to patch into something: sound goes in
+ * at the Crossover and comes out of the Limiter.
+ */
+const multiband: Patch = {
+  id: 'multiband',
+  label: 'Multiband compressor',
+  description: 'Three bands, each with its own compressor and makeup gain, into a limiter. Patch sound into the Crossover and take it from the Limiter.',
+  build({ module, wire }) {
+    module('split', 'crossover', 0, 340);
+    // Lower bands move slower: a fast compressor on bass follows the wave itself and distorts it.
+    const bands: [string, ParamValues][] = [
+      ['low', { threshold: -24, ratio: 4, attack: 0.03, release: 0.25 }],
+      ['mid', { threshold: -24, ratio: 3, attack: 0.01, release: 0.15 }],
+      ['high', { threshold: -30, ratio: 3, attack: 0.003, release: 0.08 }],
+    ];
+    bands.forEach(([band, settings], i) => {
+      module(`${band}Comp`, 'compressor', 380, i * 400, settings);
+      module(`${band}Gain`, 'amp', 760, i * 400 + 90, { level: 1.4 });
+      wire('split', band, `${band}Comp`, 'in');
+      wire(`${band}Comp`, 'out', `${band}Gain`, 'in');
+      wire(`${band}Gain`, 'out', 'limit', 'in');
+    });
+    module('limit', 'limiter', 1140, 440);
+  },
+};
+
 /** The first is what a new document starts with. */
-export const PATCHES: Patch[] = [firstSong, supersawSong];
+export const PATCHES: Patch[] = [firstSong, supersawSong, multiband];
 
 /** Space left between a patch and what's already on the canvas. */
 const GAP = 300;
@@ -217,8 +245,10 @@ export function addPatch(editor: Editor, patch: Patch) {
       const id = createClip(editor, held.map((w) => wireIds.get(w.join(' '))!), { x: x + dx, y: y + dy }, axis);
       if (label) editor.updateShape({ id, type: 'clip', props: { label } });
     }
-    // Nothing selected: one selected module would be soloed.
-    editor.selectNone();
+    // A part arrives selected, ready to drag to where it's needed; a whole
+    // song doesn't need moving.
+    if (modules.some(([, type]) => type === 'output')) editor.selectNone();
+    else editor.select(...ids.values());
   });
   // A frame later, when the viewport has been measured on first load.
   requestAnimationFrame(() => showModules(editor, [...ids.values()]));

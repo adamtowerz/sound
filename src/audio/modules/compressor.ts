@@ -37,8 +37,8 @@ export const compressor: ModuleDefinition = {
     const node = new AudioWorkletNode(ctx, COMPRESSOR_PROCESSOR, {
       numberOfInputs: 2,
       numberOfOutputs: 2,
-      outputChannelCount: [1, 1],
-      channelCount: 1,
+      outputChannelCount: [2, 1],
+      channelCount: 2,
       channelCountMode: 'explicit',
     });
     const param = (id: string) => node.parameters.get(id)!;

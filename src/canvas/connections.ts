@@ -7,6 +7,7 @@ export interface InputConnection {
   wireId: TLShapeId;
   /** The module at the other end of the wire. */
   sourceId: TLShapeId;
+  sourcePort: string;
   selected: boolean;
 }
 
@@ -32,7 +33,7 @@ function getModuleConnections(editor: Editor, shapeId: TLShapeId): ModuleConnect
     }
     const start = getWireBindings(editor, wireId).start;
     if (!start) continue;
-    (result.inputs[port] ??= []).push({ wireId, sourceId: start.toId, selected: isWireLit(editor, wireId) });
+    (result.inputs[port] ??= []).push({ wireId, sourceId: start.toId, sourcePort: start.props.portId, selected: isWireLit(editor, wireId) });
   }
   return result;
 }

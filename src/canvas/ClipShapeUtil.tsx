@@ -83,6 +83,7 @@ interface Strand {
   type: 'audio' | 'cv' | 'gate';
   kind: string;
   sourceId?: TLShapeId;
+  sourcePort?: string;
   sourceName: string;
   target?: { id: TLShapeId; port: string };
   name: string;
@@ -108,6 +109,7 @@ function getStrands(editor: Editor, clip: TLShapeId): Strand[] {
       type,
       kind,
       sourceId: start?.toId,
+      sourcePort: start?.props.portId,
       sourceName: from.def?.label ?? '',
       target: end && { id: end.toId, port: end.props.portId },
       name: `${from.def?.label ?? '…'} → ${to.def?.label ?? '…'} ${portName(to.port)}`,
@@ -120,7 +122,7 @@ function describe(strands: Strand[]): string {
   if (strands.length < 2) return '';
   const same = (key: 'sourceName' | 'kind') => (strands.every((s) => s[key] === strands[0][key]) ? strands[0][key] : '');
   // Several cables from one output are best told by what they carry.
-  const oneSource = strands.every((s) => s.sourceId === strands[0].sourceId);
+  const oneSource = strands.every((s) => s.sourceId === strands[0].sourceId && s.sourcePort === strands[0].sourcePort);
   return `${(!oneSource && same('sourceName')) || same('kind') || 'Mixed'} ×${strands.length}`;
 }
 
@@ -229,7 +231,7 @@ function StrandRow({ clipId, strand }: { clipId: TLShapeId; strand: Strand }) {
       g.strokeStyle = COLORS.text;
       g.lineWidth = 1;
       g.beginPath();
-      const analyser = strand.type !== 'gate' && strand.sourceId ? engine.getAnalyser(strand.sourceId) : null;
+      const analyser = strand.type !== 'gate' && strand.sourceId ? engine.getAnalyser(strand.sourceId, strand.sourcePort) : null;
       if (strand.type === 'audio' && analyser) {
         const data = samples(analyser);
         // Scaled to its own peak: this is for telling signals apart, and quiet ones would be flat. Near silence stays flat.

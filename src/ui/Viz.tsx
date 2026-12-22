@@ -10,8 +10,10 @@ import type { ParamValues } from '../audio/types';
 import { num } from '../audio/util';
 import type { BandKind } from '../canvas/layout';
 import { drawReverb } from './reverbViz';
-import { drawCompressor, type CompressorHistory } from './compressorViz';
+import { drawCompressor, drawLimiter, type CompressorHistory } from './compressorViz';
+import { CrossoverPicture } from './crossoverViz';
 import { useFrame } from './frames';
+import { drawSpectrum } from './spectrum';
 import { COLORS, latest, levels, meterUnit, samples, setFont, setupCanvas, wantsResize } from './signal';
 
 interface Props {
@@ -42,6 +44,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
   const peakHold = useRef({ value: 0, at: 0 });
   const lastPassed = useRef(0);
   const compressorHistory = useRef<CompressorHistory>([]);
+  const crossover = useRef<CrossoverPicture | null>(null);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -157,20 +160,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
         const toX = (f: number) => (Math.log(f / 20) / Math.log(1000)) * width;
         // Spectrum of what comes out, as bars underneath the response curve.
         if (analyser) {
-          const bins = (filterBufs.current.spectrum ??= new Float32Array(analyser.frequencyBinCount));
-          analyser.getFloatFrequencyData(bins);
-          const nyquist = analyser.context.sampleRate / 2;
-          g.fillStyle = '#323943';
-          const columns = 72;
-          for (let c = 0; c < columns; c++) {
-            const f0 = 20 * 1000 ** (c / columns);
-            const f1 = 20 * 1000 ** ((c + 1) / columns);
-            let peak = -Infinity;
-            for (let b = Math.floor((f0 / nyquist) * bins.length); b <= Math.min(bins.length - 1, Math.floor((f1 / nyquist) * bins.length)); b++) peak = Math.max(peak, bins[b]);
-            const h = Math.max(0, Math.min(1, (peak + 100) / 80)) * height;
-            const x = toX(f0);
-            g.fillRect(x, height - h, Math.max(1, toX(f1) - x - 1), h);
-          }
+          drawSpectrum(g, analyser, (filterBufs.current.spectrum ??= new Float32Array(analyser.frequencyBinCount)), width, height);
         }
         const fc = liveRef.current('cutoff');
         const set = num(p.cutoff);
@@ -246,6 +236,24 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
         const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
         const running = engine.status === 'running';
         drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running ? points : 0);
+        break;
+      }
+
+      case 'limiter': {
+        const s = engine.getStatus(nodeId)?.values;
+        const running = engine.status === 'running';
+        const now = { input: -Infinity, output: -Infinity, reduction: 0, ...(running ? s : {}) };
+        drawLimiter(g, width, height, { ...now, level: now.input, threshold: s?.ceiling ?? num(p.ceiling), ratio: Infinity, sidechained: false }, compressorHistory.current, running ? points : 0);
+        break;
+      }
+
+      case 'crossover': {
+        const level = (port: string) => {
+          const a = engine.getAnalyser(nodeId, port);
+          return a ? levels(a).rms : 0;
+        };
+        crossover.current ??= new CrossoverPicture();
+        crossover.current.draw(g, width, height, analyser, liveRef.current('lowSplit'), liveRef.current('highSplit'), [level('low'), level('mid'), level('high')]);
         break;
       }
 

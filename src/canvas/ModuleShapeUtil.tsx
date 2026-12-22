@@ -161,7 +161,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
               nodeId={shape.id}
               params={params}
               liveValue={live}
-              connection={row.port ? connections.inputs[row.port.id]?.[0] : undefined}
+              cables={row.port ? connections.inputs[row.port.id] : undefined}
               warn={warn && row.param?.id === 'feedback'}
               setParam={setParam}
             />
@@ -226,6 +226,24 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   );
 }
 
+/** The combined value of the signals on some cables right now. */
+function signalNow(cables: InputConnection[]): number {
+  return cables.reduce((sum, c) => {
+    const a = engine.getAnalyser(c.sourceId, c.sourcePort);
+    return sum + (a ? latest(a) : 0);
+  }, 0);
+}
+
+/** The combined level of the sounds on some cables, taking them as unrelated to each other. */
+function levelNow(cables: InputConnection[]): number {
+  return Math.sqrt(
+    cables.reduce((sum, c) => {
+      const a = engine.getAnalyser(c.sourceId, c.sourcePort);
+      return sum + (a ? levels(a).rms ** 2 : 0);
+    }, 0),
+  );
+}
+
 /** A number parameter's value right now: where it's set, plus what every cable into it adds. */
 function liveValue(def: ModuleDefinition, params: ParamValues, inputs: Record<string, InputConnection[]>, id: string): number {
   const param = def.params.find((p) => p.id === id);
@@ -235,12 +253,8 @@ function liveValue(def: ModuleDefinition, params: ParamValues, inputs: Record<st
   const cables = port ? inputs[port.id] : undefined;
   if (!port?.depthParam || !cables) return base;
   const depth = def.params.find((p) => p.id === port.depthParam);
-  const signal = cables.reduce((sum, c) => {
-    const a = engine.getAnalyser(c.sourceId);
-    return sum + (a ? latest(a) : 0);
-  }, 0);
   const amount = num(params[port.depthParam] ?? (depth?.type === 'number' ? depth.default : 0));
-  return Math.min(param.max, Math.max(param.min, base + depthSpan(port, param, amount) * signal));
+  return Math.min(param.max, Math.max(param.min, base + depthSpan(port, param, amount) * signalNow(cables)));
 }
 
 /** Values that make a module ring, clip or run away get flagged in amber. */
@@ -314,6 +328,8 @@ function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) 
       const lanes = [...'ABCD'].filter((_, i) => mask & (1 << i)).join('+');
       return `Step ${s.step + 1} → ${lanes || 'rest'}`;
     }
+    case 'crossover': return `${fmt('lowSplit', liveValue('lowSplit'))} / ${fmt('highSplit', liveValue('highSplit'))}`;
+    case 'limiter':
     case 'compressor': {
       const r = engine.getStatus(nodeId)?.values?.reduction ?? 0;
       return `GR ${r > 0.05 ? '−' : ''}${r.toFixed(1)} dB`;
@@ -345,7 +361,7 @@ function RowControl({
   nodeId,
   params,
   liveValue,
-  connection,
+  cables = [],
   warn,
   setParam,
 }: {
@@ -353,21 +369,22 @@ function RowControl({
   nodeId: TLShapeId;
   params: ParamValues;
   liveValue(id: string): number;
-  connection?: InputConnection;
+  /** What's plugged into the row's socket. */
+  cables?: InputConnection[];
   warn: boolean;
   setParam(id: string, value: ParamValue): void;
 }) {
   const { port, param, depth } = row;
   const liveRef = useRef(liveValue);
   liveRef.current = liveValue;
+  const patched = cables.length > 0;
   const label = param && port?.param ? param.label : row.label;
 
   if (port && port.kind !== 'audio' && !param)
-    return <GateLight nodeId={nodeId} port={port.id} label={label} patched={!!connection} text={port.kind === 'note' ? 'Notes' : 'Trig'} />;
+    return <GateLight nodeId={nodeId} port={port.id} label={label} patched={patched} text={port.kind === 'note' ? 'Notes' : 'Trig'} />;
 
   let live: (() => LiveState | null) | undefined;
-  if (connection && port) {
-    const source = connection.sourceId;
+  if (patched && port) {
     if (port.kind !== 'audio' && param) {
       // Notes set this parameter (an oscillator's pitch, a sequencer's pattern): show what they set it to.
       live = () => {
@@ -379,14 +396,12 @@ function RowControl({
       live = () => ({ value: liveRef.current(param.id) });
     } else if (port.modulation) {
       live = () => {
-        const a = engine.getAnalyser(source);
         const range = param?.type === 'number' ? param.max - param.min : 1;
-        return { meter: a ? Math.min(1, Math.abs(latest(a)) / range) : 0 };
+        return { meter: Math.min(1, Math.abs(signalNow(cables)) / range) };
       };
     } else {
       live = () => {
-        const a = engine.getAnalyser(source);
-        const rms = a ? levels(a).rms : 0;
+        const rms = levelNow(cables);
         return { meter: meterUnit(rms), text: param ? undefined : formatDb(rms) };
       };
     }
@@ -400,7 +415,7 @@ function RowControl({
       value={param ? params[param.id] ?? param.default : undefined}
       onChange={param ? (v) => setParam(param.id, v) : undefined}
       depth={
-        depth && connection
+        depth && patched
           ? {
               spec: depth,
               value: num(params[depth.id] ?? depth.default),
@@ -410,7 +425,7 @@ function RowControl({
           : undefined
       }
       live={live}
-      selected={connection?.selected}
+      selected={cables.some((c) => c.selected)}
       warn={warn}
     />
   );
