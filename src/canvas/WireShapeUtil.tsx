@@ -22,7 +22,8 @@ import {
 import { useRef } from 'react';
 import { engine } from '../audio/engine';
 import { getModule } from '../audio/modules';
-import { COLORS, latest, levels, meterUnit, mix, useFrame } from '../ui/signal';
+import { useFrame } from '../ui/frames';
+import { activityColor, COLORS, latest, levels, meterUnit } from '../ui/signal';
 import type { Terminal } from './layout';
 import { plugType } from './Port';
 import { getPortAtPoint, getWireKind, updatePortState } from './ports';
@@ -145,12 +146,16 @@ function Wire({ wire }: { wire: WireShape }) {
   const selected = useValue('wire selected', () => editor.getSelectedShapeIds().includes(wire.id), [editor, wire.id]);
   const core = useRef<SVGPathElement>(null);
 
-  useFrame(() => {
-    if (!core.current || selected) return;
+  const shown = useRef('');
+
+  useFrame(wire.id, (_, settle) => {
+    if (!settle || !core.current) return;
     const analyser = style.source ? engine.getAnalyser(style.source) : null;
     const level = !analyser ? 0 : style.type === 'audio' ? meterUnit(levels(analyser).rms) : Math.min(1, Math.abs(latest(analyser)));
-    core.current.style.stroke = mix(COLORS.cable, COLORS.cableHot, 0.15 + level * 0.85);
-  }, style.type !== 'gate' && !selected);
+    const color = activityColor(COLORS.cable, COLORS.cableHot, 0.15 + level * 0.85);
+    // Repainting a cable repaints everything within its reach, so only when it's changed.
+    if (color !== shown.current) core.current.style.stroke = shown.current = color;
+  }, { active: style.type !== 'gate' && !selected });
 
   const d = getWirePath(start, end);
   return (

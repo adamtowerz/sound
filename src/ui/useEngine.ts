@@ -7,7 +7,7 @@ export function useEngineStatus() {
   return useSyncExternalStore(subscribe, () => engine.status);
 }
 
-/** Id of the node currently soloed through the preview bus. */
-export function usePreviewing() {
-  return useSyncExternalStore(subscribe, () => engine.previewing);
+/** Whether a node is the one soloed through the preview bus. A yes or no, so the others don't render again when it changes. */
+export function useIsPreviewing(nodeId: string) {
+  return useSyncExternalStore(subscribe, () => engine.previewing === nodeId);
 }

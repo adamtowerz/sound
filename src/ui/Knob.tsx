@@ -1,8 +1,8 @@
-import { useEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
 import type { NumberParamSpec, ParamValue } from '../audio/types';
 import type { ControlParam } from '../canvas/layout';
 import { formatValue, fromUnit, toUnit } from './format';
-import { COLORS, setupCanvas, useFrame } from './signal';
+import { useFrame } from './frames';
 
 /** What a patched cable is doing to this row right now, in the knob's own units. */
 export interface LiveState {
@@ -15,6 +15,8 @@ export interface LiveState {
 }
 
 interface Props {
+  /** The module it's on. */
+  nodeId: string;
   label: string;
   param?: ControlParam;
   value?: ParamValue;
@@ -33,9 +35,36 @@ interface Props {
 export const KNOB_SIZE = 34;
 const R = 10;
 const RING = R + 4;
+/** The centre. */
+const C = KNOB_SIZE / 2;
 const A0 = Math.PI * 0.75;
 const A1 = Math.PI * 2.25;
 const ang = (u: number) => A0 + (A1 - A0) * Math.min(1, Math.max(0, u));
+/** Positions in steps of about half a degree: finer can't be seen. */
+const snap = (u: number) => Math.round(Math.min(1, Math.max(0, u)) * 500) / 500;
+const pointerPath = (u: number) => {
+  const at = (r: number) => `${(C + Math.cos(ang(u)) * r).toFixed(2)} ${(C + Math.sin(ang(u)) * r).toFixed(2)}`;
+  return `M ${at(1.5)} L ${at(R - 5)}`;
+};
+
+/** SVG path along the dial between two positions (0–1), in either order. */
+function arc(radius: number, a: number, b: number): string {
+  const from = ang(Math.min(a, b));
+  const to = ang(Math.max(a, b));
+  if (to - from < 1e-4) return '';
+  const point = (t: number) => `${(C + Math.cos(t) * radius).toFixed(2)} ${(C + Math.sin(t) * radius).toFixed(2)}`;
+  return `M ${point(from)} A ${radius} ${radius} 0 ${to - from > Math.PI ? 1 : 0} 1 ${point(to)}`;
+}
+const TRACK = arc(R, 0, 1);
+
+/** A tick around the dial for each option. */
+const optionTicks = (count: number) =>
+  Array.from({ length: count }, (_, i) => {
+    const a = ang(i / Math.max(1, count - 1));
+    const at = (r: number) => `${(C + Math.cos(a) * r).toFixed(2)} ${(C + Math.sin(a) * r).toFixed(2)}`;
+    return `M ${at(R + 2.5)} L ${at(R + 4.5)}`;
+  }).join(' ');
+
 /** Pixels of vertical drag for the full range. */
 const DRAG_RANGE = 160;
 
@@ -49,115 +78,55 @@ const unitOf = (param: ControlParam, value: ParamValue) =>
  * patched, the outer ring shows how far it moves the value (drag the ring to
  * change the depth) and a dot shows where it is now.
  */
-export function Knob({ label, param, value, onChange, depth, live, selected, warn }: Props) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+export function Knob({ nodeId, label, param, value, onChange, depth, live, selected, warn }: Props) {
   const valueText = useRef<HTMLSpanElement>(null);
+  const ring = useRef<SVGPathElement>(null);
+  const change = useRef<SVGPathElement>(null);
+  const dot = useRef<SVGCircleElement>(null);
+  const pointer = useRef<SVGPathElement>(null);
+  /** What the live parts last showed, so a steady signal costs nothing. */
+  const shown = useRef('');
   const drag = useRef<{ mode: 'value' | 'depth'; y: number; unit: number; moved: boolean } | null>(null);
 
   const formatted = param && value !== undefined ? formatParam(param, value) : '';
+  const unit = param && value !== undefined ? unitOf(param, value) : 0;
+  const bipolar = param?.type === 'number' && param.min < 0 && param.max > 0;
+  const origin = bipolar ? toUnit(param, 0) : 0;
+  const depthArc =
+    depth && live && param?.type === 'number'
+      ? arc(RING, toUnit(param, Number(value) - depth.span), toUnit(param, Number(value) + depth.span))
+      : undefined;
 
-  const draw = () => {
-    const el = canvas.current;
-    if (!el) return;
-    const g = setupCanvas(el, KNOB_SIZE, KNOB_SIZE);
+  /** Moves the parts that follow a cable. Everything else only changes with a render. */
+  const follow = (settle: boolean) => {
     const state = live?.() ?? null;
-    const c = KNOB_SIZE / 2;
-    g.clearRect(0, 0, KNOB_SIZE, KNOB_SIZE);
-    g.lineCap = 'butt';
-
-    // track
-    g.strokeStyle = COLORS.line;
-    g.lineWidth = 2.5;
-    g.beginPath();
-    g.arc(c, c, R, A0, A1);
-    g.stroke();
-
-    const accent = selected ? COLORS.selection : COLORS.bright;
-    if (state?.meter !== undefined) {
-      g.strokeStyle = selected ? COLORS.selection : COLORS.text;
-      g.globalAlpha = 0.75;
-      g.lineWidth = 1.4;
-      g.beginPath();
-      g.arc(c, c, RING, A0, ang(state.meter));
-      g.stroke();
-      g.globalAlpha = 1;
-    }
-
-    if (param && value !== undefined) {
-      const u = unitOf(param, value);
-      if (param.type === 'enum') {
-        g.strokeStyle = COLORS.dim;
-        g.lineWidth = 1;
-        const n = param.options.length - 1;
-        for (let i = 0; i <= n; i++) {
-          const a = ang(i / Math.max(1, n));
-          g.beginPath();
-          g.moveTo(c + Math.cos(a) * (R + 2.5), c + Math.sin(a) * (R + 2.5));
-          g.lineTo(c + Math.cos(a) * (R + 4.5), c + Math.sin(a) * (R + 4.5));
-          g.stroke();
-        }
+    const at = state?.value !== undefined && param?.type === 'number' ? snap(toUnit(param, state.value)) : undefined;
+    const meter = state?.meter !== undefined ? snap(state.meter) : undefined;
+    const key = `${at} ${meter}`;
+    if (key !== shown.current) {
+      shown.current = key;
+      if (!depthArc) ring.current?.setAttribute('d', meter === undefined ? '' : arc(RING, 0, meter));
+      change.current?.setAttribute('d', at === undefined ? '' : arc(R, unit, at));
+      dot.current?.setAttribute('visibility', at === undefined ? 'hidden' : 'visible');
+      if (at !== undefined) {
+        dot.current?.setAttribute('cx', String(C + Math.cos(ang(at)) * RING));
+        dot.current?.setAttribute('cy', String(C + Math.sin(ang(at)) * RING));
       }
-      const bipolar = param.type === 'number' && param.min < 0 && param.max > 0;
-      const from = bipolar ? toUnit(param as NumberParamSpec, 0) : 0;
-      const modulated = state?.value !== undefined;
-      g.strokeStyle = warn ? COLORS.warning : modulated ? COLORS.dim : COLORS.text;
-      g.lineWidth = 2.5;
-      g.beginPath();
-      g.arc(c, c, R, ang(Math.min(from, u)), ang(Math.max(from, u)));
-      g.stroke();
-
-      let pointer = u;
-      if (modulated && param.type === 'number') {
-        const lu = toUnit(param, state.value!);
-        if (depth) {
-          const a = toUnit(param, Number(value) - depth.span);
-          const b = toUnit(param, Number(value) + depth.span);
-          g.strokeStyle = selected ? COLORS.selection : COLORS.text;
-          g.globalAlpha = 0.55;
-          g.lineWidth = 1.4;
-          g.beginPath();
-          g.arc(c, c, RING, ang(Math.min(a, b)), ang(Math.max(a, b)));
-          g.stroke();
-          g.globalAlpha = 1;
-        }
-        g.strokeStyle = accent;
-        g.lineWidth = 2.5;
-        g.beginPath();
-        g.arc(c, c, R, ang(Math.min(u, lu)), ang(Math.max(u, lu)));
-        g.stroke();
-        g.fillStyle = accent;
-        g.beginPath();
-        g.arc(c + Math.cos(ang(lu)) * RING, c + Math.sin(ang(lu)) * RING, 2, 0, Math.PI * 2);
-        g.fill();
-        pointer = lu;
-      }
-
-      g.fillStyle = COLORS.face;
-      g.beginPath();
-      g.arc(c, c, R - 4.5, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = COLORS.bright;
-      g.lineWidth = 1.5;
-      g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(c + Math.cos(ang(pointer)) * 1.5, c + Math.sin(ang(pointer)) * 1.5);
-      g.lineTo(c + Math.cos(ang(pointer)) * (R - 5), c + Math.sin(ang(pointer)) * (R - 5));
-      g.stroke();
+      pointer.current?.setAttribute('d', pointerPath(at ?? unit));
     }
-
-    if (valueText.current) {
-      const text =
-        state?.text ??
-        (state?.value !== undefined && param?.type === 'number' ? formatValue(param, state.value) : formatted);
+    if (settle && valueText.current) {
+      const text = state?.text ?? (param || live ? undefined : '—') ?? (state?.value !== undefined && param?.type === 'number' ? formatValue(param, state.value) : formatted);
       if (valueText.current.textContent !== text) valueText.current.textContent = text;
     }
   };
 
-  useFrame(draw, !!live);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(draw);
+  useFrame(nodeId, (_, settle) => follow(settle), { active: !!live });
+  useLayoutEffect(() => {
+    shown.current = '';
+    follow(true);
+  });
 
-  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !param || value === undefined) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const scale = rect.width / KNOB_SIZE;
@@ -168,7 +137,7 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || !param) return;
     const scale = e.currentTarget.getBoundingClientRect().width / KNOB_SIZE;
@@ -191,7 +160,7 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
     }
   };
 
-  const onDoubleClick = (e: MouseEvent<HTMLCanvasElement>) => {
+  const onDoubleClick = (e: MouseEvent<HTMLDivElement>) => {
     if (!param) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const scale = rect.width / KNOB_SIZE;
@@ -202,8 +171,7 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
 
   return (
     <div className={`knob ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}>
-      <canvas
-        ref={canvas}
+      <div
         className={param ? 'knob-dial' : 'knob-meter'}
         style={{ width: KNOB_SIZE, height: KNOB_SIZE }}
         title={param ? `${label}: drag to set, Shift for fine, double-click to reset${depth ? '. Drag the outer ring to set modulation depth' : ''}` : label}
@@ -212,11 +180,26 @@ export function Knob({ label, param, value, onChange, depth, live, selected, war
         onPointerUp={onPointerUp}
         onPointerCancel={() => (drag.current = null)}
         onDoubleClick={onDoubleClick}
-      />
+      >
+        {/* No opacity or transforms on the parts: with hundreds of knobs in view, each one adds to the browser's layer sorting. */}
+        <svg width={KNOB_SIZE} height={KNOB_SIZE}>
+          <path className="knob-track" d={TRACK} />
+          <path className="knob-ring" ref={ring} d={depthArc ?? ''} strokeOpacity={depthArc ? 0.55 : 0.75} />
+          {param && (
+            <>
+              {param.type === 'enum' && <path className="knob-options" d={optionTicks(param.options.length)} />}
+              <path className={live && param.type === 'number' ? 'knob-value-arc modulated' : 'knob-value-arc'} d={arc(R, origin, unit)} />
+              <path className="knob-change" ref={change} />
+              <circle className="knob-dot" ref={dot} r={2} visibility="hidden" />
+              <circle className="knob-cap" cx={C} cy={C} r={R - 4.5} />
+              <path className="knob-pointer" ref={pointer} d={pointerPath(unit)} />
+            </>
+          )}
+        </svg>
+      </div>
       <span className="knob-label">{label}</span>
-      <span className="knob-value" ref={valueText}>
-        {formatted}
-      </span>
+      {/* Written by follow(), which knows what a cable is making of it. */}
+      <span className="knob-value" ref={valueText} />
     </div>
   );
 }

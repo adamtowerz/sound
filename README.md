@@ -164,6 +164,15 @@ filter mode, octave) aren't patchable.
 the selection (blue) and for problems (amber warnings, red clipping). Signal
 type is shown by plug shape and wire stroke, never by colour.
 
+**A frame costs what's on screen.** Everything that animates goes through one
+loop (`ui/frames.ts`, `useFrame`), which skips shapes tldraw has culled and,
+with many modules in view, lets them take turns so the canvas keeps moving at
+full speed. Each signal is read once per frame however many displays follow it
+(`ui/signal.ts`). Moving parts are written straight to the page, not through
+React state, and only when they'd look different. Knobs are SVG without
+`opacity` or `transform` on their parts, and only data bands are canvases:
+both are about the number of layers the browser has to sort.
+
 **Modules are data-driven.** A `ModuleDefinition` declares its ports and
 parameters and has a `create()` returning a `ModuleInstance` (its input/output
 AudioNodes, `setParam`, optional `onEvent`, `dispose`). The canvas renders any

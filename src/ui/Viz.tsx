@@ -10,7 +10,8 @@ import { num } from '../audio/util';
 import type { BandKind } from '../canvas/layout';
 import { drawReverb } from './reverbViz';
 import { drawCompressor, type CompressorHistory } from './compressorViz';
-import { COLORS, latest, levels, meterUnit, setupCanvas, useFrame } from './signal';
+import { useFrame } from './frames';
+import { COLORS, latest, levels, meterUnit, samples, setFont, setupCanvas, wantsResize } from './signal';
 
 interface Props {
   kind: BandKind;
@@ -21,8 +22,12 @@ interface Props {
   height: number;
 }
 
-/** Points of rolling history kept for history and level bands (~5 s at 60 fps). */
+/** Points of rolling history kept for history and level bands: 5 s. */
 const HISTORY = 300;
+/** Milliseconds per point, whatever the screen's refresh rate. */
+const POINT_MS = 1000 / 60;
+/** After this long unseen, a band starts a new history rather than splicing two moments together. */
+const FORGET_MS = 500;
 /** Envelopes retrigger quickly; a shorter window keeps each note readable (~1.5 s). */
 const ENVELOPE_HISTORY = 90;
 const FREQS = 160;
@@ -32,16 +37,32 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
   const history = useRef<Float32Array<ArrayBuffer>>(new Float32Array(HISTORY));
   const head = useRef(0);
   const peakHold = useRef({ value: 0, at: 0 });
-  const scopeBuf = useRef<Float32Array<ArrayBuffer> | null>(null);
   const lastPassed = useRef(0);
   const compressorHistory = useRef<CompressorHistory>([]);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
 
-  useFrame((now) => {
+  const lastPoint = useRef(0);
+  const drawn = useRef<ParamValues | null>(null);
+
+  useFrame(nodeId, (now) => {
     const el = canvas.current;
     if (!el) return;
+    if (STILL.has(kind)) {
+      if (drawn.current === paramsRef.current && !wantsResize(el, width)) return;
+      drawn.current = paramsRef.current;
+    }
+    // How many points of history this frame is worth.
+    let points = Math.round((now - lastPoint.current) / POINT_MS);
+    if (now - lastPoint.current > FORGET_MS) {
+      history.current.fill(0);
+      compressorHistory.current.length = 0;
+      points = 1;
+      lastPoint.current = now;
+    } else {
+      lastPoint.current += points * POINT_MS;
+    }
     const g = setupCanvas(el, width, height);
     g.fillStyle = COLORS.band;
     g.fillRect(0, 0, width, height);
@@ -49,8 +70,10 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
     const p = paramsRef.current;
 
     const push = (v: number) => {
-      history.current[head.current] = v;
-      head.current = (head.current + 1) % HISTORY;
+      for (let i = 0; i < points; i++) {
+        history.current[head.current] = v;
+        head.current = (head.current + 1) % HISTORY;
+      }
     };
     const span = moduleType === 'envelope' ? ENVELOPE_HISTORY : HISTORY;
     const historyPath = (mapY: (v: number) => number, w: number) => {
@@ -76,9 +99,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
       case 'scope': {
         centreLine(g, width, height);
         if (!analyser) break;
-        if (scopeBuf.current?.length !== analyser.fftSize) scopeBuf.current = new Float32Array(analyser.fftSize);
-        const data = scopeBuf.current;
-        analyser.getFloatTimeDomainData(data);
+        const data = samples(analyser);
         const span = analyser.fftSize / 2;
         let start = 0;
         for (let i = 1; i < data.length - span; i++) {
@@ -166,7 +187,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         g.lineTo(toX(fc), height);
         g.stroke();
         g.setLineDash([]);
-        g.font = `400 8px 'Roboto Mono', monospace`;
+        setFont(g, `400 8px 'Roboto Mono', monospace`);
         g.fillStyle = '#4A535E';
         for (const [f, t] of [[100, '100'], [1000, '1k'], [10000, '10k']] as const) g.fillText(t, toX(f) + 2, height - 4);
         break;
@@ -195,7 +216,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
           g.lineTo(w, ty);
           g.stroke();
           g.setLineDash([]);
-          g.font = `400 8px 'Roboto Mono', monospace`;
+          setFont(g, `400 8px 'Roboto Mono', monospace`);
           g.fillStyle = COLORS.dim;
           g.fillText('−14', 4, ty - 4);
         }
@@ -210,7 +231,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         // Before the audio thread has reported, draw the knobs' settings with no signal.
         const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
         const running = engine.status === 'running';
-        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running);
+        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running ? points : 0);
         break;
       }
 
@@ -218,8 +239,12 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         // Open (filled) and closed over the last few seconds, with a mark for each tick let through.
         const s = engine.getStatus(nodeId)?.values;
         const passed = s?.passed ?? 0;
-        push((s?.open ? 1 : 0) + (passed !== lastPassed.current ? 2 : 0));
-        lastPassed.current = passed;
+        push(s?.open ? 1 : 0);
+        // One mark per tick, even when a slow frame is worth several points.
+        if (points && passed !== lastPassed.current) {
+          history.current[(head.current + HISTORY - 1) % HISTORY] += 2;
+          lastPassed.current = passed;
+        }
         const span = HISTORY;
         const w = width / span;
         for (let i = 0; i < span; i++) {
@@ -234,7 +259,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
             g.fillRect(x, 14, 1, height - 20);
           }
         }
-        g.font = `600 11px 'Barlow Condensed', sans-serif`;
+        setFont(g, `600 11px 'Barlow Condensed', sans-serif`);
         g.fillStyle = s?.open ? COLORS.bright : COLORS.dim;
         g.fillText(s?.open ? 'Open' : 'Closed', 6, 11);
         break;
@@ -250,7 +275,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         const pad = 6;
         const toX = (pos: number) => pad + (pos / window) * (width - pad * 2);
         const mid = height / 2;
-        g.font = `400 8px 'Roboto Mono', monospace`;
+        setFont(g, `400 8px 'Roboto Mono', monospace`);
         g.fillStyle = '#4A535E';
         g.fillText('In', pad, 11);
         g.fillText('Out', pad, mid + 11);
@@ -297,7 +322,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         }
         g.globalAlpha = 1;
         const rt60 = fb > 0 ? (time * Math.log(1000)) / -Math.log(fb) : 0;
-        g.font = `400 8px 'Roboto Mono', monospace`;
+        setFont(g, `400 8px 'Roboto Mono', monospace`);
         g.fillStyle = warn ? COLORS.warning : COLORS.dim;
         g.textAlign = 'right';
         g.fillText(fb > 0 ? `RT60 ≈ ${rt60 < 10 ? rt60.toFixed(1) : Math.round(rt60)} s` : 'no feedback', width - 6, 11);
@@ -305,10 +330,13 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         break;
       }
     }
-  }, kind !== 'keyboard' && kind !== 'sequencer');
+  }, { canvas: true });
 
   return <canvas ref={canvas} className="viz" style={{ width, height }} />;
 }
+
+/** Bands drawn from the knobs alone: nothing to redraw until one is turned. */
+const STILL = new Set<BandKind>(['delay', 'reverb']);
 
 /** Feedback at or above this rings for a long time; flagged in amber. */
 export const DELAY_FEEDBACK_WARNING = 0.85;

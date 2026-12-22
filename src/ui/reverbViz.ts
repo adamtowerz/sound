@@ -5,7 +5,7 @@
  * itself (the dry signal).
  */
 import { decayAt, type ReverbParams } from '../audio/dsp/reverb';
-import { COLORS } from './signal';
+import { COLORS, setFont } from './signal';
 
 const FLOOR_DB = -60;
 const LOW_HZ = 100;
@@ -27,7 +27,7 @@ export function drawReverb(g: CanvasRenderingContext2D, width: number, height: n
   const db = (gain: number) => 20 * Math.log10(Math.max(gain, 1e-6));
 
   // Time grid.
-  g.font = `400 8px 'Roboto Mono', monospace`;
+  setFont(g, `400 8px 'Roboto Mono', monospace`);
   g.strokeStyle = COLORS.meterOff;
   g.lineWidth = 1;
   for (let i = 0; i <= 4; i++) {

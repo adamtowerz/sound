@@ -9,7 +9,7 @@
  *   The same thing is written out beside it.
  */
 import { outputLevel } from '../audio/dsp/compressor';
-import { COLORS } from './signal';
+import { COLORS, setFont } from './signal';
 
 const FLOOR = -60;
 const FRAMES = 300;
@@ -39,13 +39,12 @@ export function drawCompressor(
   height: number,
   now: CompressorLevels,
   history: CompressorHistory,
-  running: boolean,
+  /** How many points of history to add; 0 while audio is off. */
+  points: number,
 ) {
-  if (running) {
-    history.push(now);
-    if (history.length > FRAMES) history.shift();
-  }
-  g.font = font;
+  for (let i = 0; i < points; i++) history.push(now);
+  if (history.length > FRAMES) history.splice(0, history.length - FRAMES);
+  setFont(g, font);
   const split = Math.round(height * 0.56);
   drawLevels(g, width, split, now, history);
   g.fillStyle = COLORS.line;
