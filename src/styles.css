@@ -688,6 +688,7 @@ body,
 }
 
 .sequencer-cell {
+  grid-row: 1;
   margin: 0 1px 1px 0;
   background: #20252c;
   cursor: pointer;
@@ -706,10 +707,40 @@ body,
   background: #2f3540;
 }
 
-.sequencer-row .sequencer-cell.on {
+/* A note, lying over the cells it lasts for. */
+.sequencer-bar {
+  position: relative;
+  grid-row: 1;
+  margin: 0 1px 1px 0;
   background: var(--text);
+  cursor: pointer;
 }
 
-.sequencer-row .sequencer-cell.on.playhead {
+.sequencer-bar.beat {
+  margin-left: 2px;
+}
+
+.sequencer-bar.playhead {
   background: var(--bright);
+}
+
+/* The part that wrapped round from the end of the loop. */
+.sequencer-bar.wrapped {
+  opacity: 0.6;
+}
+
+.sequencer-edge {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 7px;
+  border-right: 2px solid transparent;
+  cursor: ew-resize;
+}
+
+.sequencer-bar:hover .sequencer-edge {
+  border-color: var(--canvas);
+}
+
+.sequencer.sizing * {
+  cursor: ew-resize;
 }

@@ -53,8 +53,11 @@ passed to `<Tldraw licenseKey=…>`.
   time.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
   into it): click a cell to add a note to that step (several in one
-  step play together as a chord), click it again to remove it, drag to paint
-  or erase. A Sequencer holds one pattern and plays a step per tick on CLK;
+  step play together as a chord), dragging right to hold it for longer. Drag a
+  note's right edge to change its length (past step 16 it wraps into the next
+  loop), click it to remove it, Shift-drag to paint a run of one-step notes.
+  Gate is how much of its last step a note sounds for.
+  A Sequencer holds one pattern and plays a step per tick on CLK;
   a reset (with the ticks on CLK, or anything into RESET, e.g. another
   Sequencer's END) sends it back to step 1, and END fires each time its loop
   comes round.
@@ -161,8 +164,9 @@ file to `src/audio/modules/` and listing it in `modules/index.ts`.
 **Three kinds of signal.** `audio` ports are Web Audio connections, used for
 both sound and modulation (modulation inputs go through a gain node that sets
 the depth, into an AudioParam). `note` ports carry note on/off events and
-`trigger` ports carry timing events (ticks, and resets, which share the cable
-so one wire both steps and realigns a module), both
+`trigger` ports carry timing events (ticks, and on the same cable resets, which
+realign a module, and stops, which say no more ticks are coming so held notes
+can end), both
 timestamped in AudioContext time; the engine routes them along their wires to
 each target's `onEvent`.
 

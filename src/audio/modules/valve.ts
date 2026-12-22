@@ -50,6 +50,10 @@ export const valve: ModuleDefinition = {
       },
       setPatched(inputs) {
         openPatched = inputs.has('open');
+        if (!inputs.has('clock') && wasOpen) {
+          emit('out', { type: 'stop', time: ctx.currentTime });
+          wasOpen = false;
+        }
         if (!openPatched) {
           changes.length = 0;
           held = 0;
@@ -69,10 +73,15 @@ export const valve: ModuleDefinition = {
           emit('out', event);
           return;
         }
+        if (event.type === 'stop') {
+          if (wasOpen) emit('out', event);
+          return;
+        }
         if (event.type !== 'trigger') return;
         lastTick = event.time;
         const open = openAt(event.time);
         if (open && !wasOpen && p.entry === 'restart') emit('out', { type: 'reset', time: event.time });
+        if (!open && wasOpen) emit('out', { type: 'stop', time: event.time });
         wasOpen = open;
         if (!open) return;
         passed++;

@@ -80,9 +80,11 @@ export type NoteEvent =
  * What travels on `trigger` wires: ticks (`trigger`), and resets, which
  * share the cable so one wire from a Clock carries both "step" and "start
  * over". A reset isn't a tick; it comes just before the tick it lines up with.
+ * `stop` says no more ticks are coming for now (the Clock stopped, or an
+ * Arranger or Valve is sending them elsewhere), so held notes can be let go.
  */
 export interface TriggerEvent {
-  type: 'trigger' | 'reset';
+  type: 'trigger' | 'reset' | 'stop';
   time: number;
 }
 

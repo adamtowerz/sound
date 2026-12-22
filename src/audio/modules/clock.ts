@@ -67,8 +67,10 @@ export const clock: ModuleDefinition = {
           emit('reset', { type: 'reset', time: nextTime });
           schedule();
           timer = setInterval(schedule, INTERVAL_MS);
-        } else if (name === 'stop') {
+        } else if (name === 'stop' && playing) {
           stop();
+          // Ticks already sent still play; the stop falls where the next would have.
+          emit('clock', { type: 'stop', time: nextTime });
         }
       },
       getStatus() {

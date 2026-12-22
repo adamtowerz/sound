@@ -5,7 +5,7 @@ import { clock } from './modules/clock';
 import { rate } from './modules/rate';
 import { valve } from './modules/valve';
 import { sequencer } from './modules/sequencer';
-import { formatPattern, parsePattern, STEPS, toggleNote } from './pattern';
+import { formatNotes, formatPattern, maxLength, parseNotes, parsePattern, setNote, STEPS, toggleNote } from './pattern';
 import type { ModuleDefinition, ModuleEvent, ModuleInstance, NoteEvent } from './types';
 import { defaultParams } from './util';
 
@@ -32,6 +32,22 @@ describe('pattern', () => {
     expect(toggleNote([0, 3, 7], 3)).toEqual([0, 7]);
   });
 
+});
+
+describe('note lengths', () => {
+  it('round-trips lengths, and reads patterns saved without them as one-step notes', () => {
+    const text = '0:4+7,,12' + ','.repeat(STEPS - 3);
+    expect(parseNotes(text)[0]).toEqual([{ pitch: 0, length: 4 }, { pitch: 7, length: 1 }]);
+    expect(formatNotes(parseNotes(text))).toBe(text);
+    expect(parseNotes('0:99,0:x,0:0').slice(0, 3).map((s) => s[0].length)).toEqual([STEPS, 1, 1]);
+  });
+
+  it('lets a note run until the next one at its pitch, round the loop', () => {
+    const p = parseNotes('0,,,0+5');
+    expect([maxLength(p, 0, 0), maxLength(p, 3, 0), maxLength(p, 3, 5)]).toEqual([3, 13, 16]);
+    // A note placed inside a longer one cuts it short; other pitches are left alone.
+    expect(formatNotes(setNote(parseNotes('0:8+5:8'), 4, { pitch: 0, length: 9 }))).toBe('0:4+5:8,,,,0:9' + ','.repeat(STEPS - 5));
+  });
 });
 
 /** A module created against a fake clock, collecting what it emits. */
@@ -82,6 +98,50 @@ describe('sequencer', () => {
     expect(ons(seq.notes()).slice(-2).map((e) => e.note)).toEqual([50, 48]);
   });
 
+
+  /** The notes sent, as "+48@0" (on) and "-48@3.5" (off), in the order sent. */
+  const sent = (events: NoteEvent[]) => events.map((e) => `${e.type === 'noteOn' ? '+' : '-'}${e.note}@${Math.round(e.time * 100) / 100}`);
+
+  it('holds a note for its length, under others, ending partway through its last step', () => {
+    const seq = make(sequencer, ctx, { pattern: '0:3+7,2', gate: 0.5 });
+    for (let i = 0; i < 4; i++) tick(seq.instance, i * 0.125);
+    expect(sent(seq.notes())).toEqual(['+48@0', '+55@0', '-55@0.06', '+50@0.13', '-50@0.19', '-48@0.31']);
+  });
+
+  it('holds past the end of the loop, and ends a note before playing it again', () => {
+    const wrap = make(sequencer, ctx, { pattern: ','.repeat(15) + '5:3', gate: 1 });
+    for (let i = 0; i < 20; i++) tick(wrap.instance, i * 0.125);
+    expect(sent(wrap.notes())).toEqual(['+53@1.88', '-53@2.25']);
+    const whole = make(sequencer, ctx, { pattern: '0:16', gate: 0.5 });
+    for (let i = 0; i < 17; i++) tick(whole.instance, i * 0.125);
+    expect(sent(whole.notes())).toEqual(['+48@0', '-48@1.94', '+48@2']);
+  });
+
+  it('lets go of held notes on a reset, a stop, or when unplugged', () => {
+    const ends: ((m: ModuleInstance) => void)[] = [
+      (m) => m.onEvent!('clock', { type: 'reset', time: 0.25 }),
+      (m) => m.onEvent!('clock', { type: 'stop', time: 0.25 }),
+      (m) => {
+        ctx.currentTime = 0.25;
+        m.setPatched!(new Set());
+      },
+    ];
+    for (const end of ends) {
+      const seq = make(sequencer, ctx, { pattern: '0:8' });
+      tick(seq.instance, 0);
+      tick(seq.instance, 0.125);
+      end(seq.instance);
+      expect(sent(seq.notes())).toEqual(['+48@0', '-48@0.25']);
+    }
+  });
+
+  it('follows edits to a note while it sounds', () => {
+    const seq = make(sequencer, ctx, { pattern: '0:8' });
+    tick(seq.instance, 0);
+    seq.instance.setParam('pattern', '');
+    tick(seq.instance, 0.125);
+    expect(sent(seq.notes())).toEqual(['+48@0', '-48@0.13']);
+  });
 
   it('waits where it is while no ticks arrive, and carries on from there', () => {
     const seq = make(sequencer, ctx, { pattern: '0,2,4,5' });
@@ -137,6 +197,15 @@ describe('arranger', () => {
     // A lane gets a reset each time it comes back in, not while it stays in.
     expect(resets('restart')).toEqual(['a@0', 'b@1', 'a@3']);
     expect(resets('resume')).toEqual([]);
+  });
+
+  it('tells a lane going out to stop, before the lane coming in starts', () => {
+    const arr = make(arranger, ctx, { sequence: '0,1', length: 2, stepLength: 1 });
+    tick(arr.instance, 0);
+    arr.out.length = 0;
+    tick(arr.instance, 1);
+    arr.instance.onEvent!('clock', { type: 'stop', time: 2 });
+    expect(arr.out.map((o) => `${o.port}:${o.event.type}@${o.event.time}`)).toEqual(['a:stop@1', 'b:reset@1', 'b:trigger@1', 'b:stop@2']);
   });
 
   it('drives sequencers patched to its lanes, one at a time or together', () => {

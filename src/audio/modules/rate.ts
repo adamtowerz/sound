@@ -37,6 +37,8 @@ export const rate: ModuleDefinition = {
     let j = 0;
     let lastTick: number | null = null;
     let period = DEFAULT_PERIOD;
+    /** The latest tick sent: with swing it can be after the next input event. */
+    let lastOut = 0;
 
     /**
      * Output tick j sits at input position shift + j × div / mult (in input
@@ -60,7 +62,8 @@ export const rate: ModuleDefinition = {
         const offset = at(j) - k * mult;
         if (offset >= 0) {
           const swing = j % 2 === 1 ? num(p.swing) * outPeriod : 0;
-          emit('out', { type: 'trigger', time: time + (offset / mult) * period + swing });
+          lastOut = time + (offset / mult) * period + swing;
+          emit('out', { type: 'trigger', time: lastOut });
         }
         j++;
       }
@@ -80,7 +83,11 @@ export const rate: ModuleDefinition = {
           k = 0;
           j = 0;
           emit('out', event);
-        } else if (event.type === 'trigger') onTick(event.time);
+        } else if (event.type === 'stop') emit('out', { type: 'stop', time: Math.max(event.time, lastOut) });
+        else if (event.type === 'trigger') onTick(event.time);
+      },
+      setPatched(inputs) {
+        if (!inputs.has('clock')) emit('out', { type: 'stop', time: Math.max(ctx.currentTime, lastOut) });
       },
       getStatus() {
         const running = lastTick !== null && ctx.currentTime - lastTick < period * 2 + 0.05;

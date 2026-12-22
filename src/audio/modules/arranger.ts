@@ -53,6 +53,8 @@ export const arranger: ModuleDefinition = {
     const startStep = (time: number) => {
       const step = steps++ % whole('length', 1, STEPS);
       const next = sequence[step].filter((l) => l < LANES.length);
+      // Lanes going out hear it before the ones coming in start.
+      for (const lane of lanes) if (!next.includes(lane)) emit(LANES[lane].toLowerCase(), { type: 'stop', time });
       if (p.entry === 'restart') {
         for (const lane of next) if (!lanes.includes(lane)) emit(LANES[lane].toLowerCase(), { type: 'reset', time });
       }
@@ -78,12 +80,20 @@ export const arranger: ModuleDefinition = {
           for (const lane of LANES) emit(lane.toLowerCase(), event);
           return;
         }
+        if (event.type === 'stop') {
+          for (const lane of lanes) emit(LANES[lane].toLowerCase(), event);
+          return;
+        }
         if (event.type !== 'trigger') return;
         if (lastTick !== null && event.time > lastTick && event.time - lastTick < 2) period = event.time - lastTick;
         lastTick = event.time;
         if (ticksInStep === 0) startStep(event.time);
         ticksInStep = (ticksInStep + 1) % whole('stepLength', 1, 64);
         for (const lane of lanes) emit(LANES[lane].toLowerCase(), event);
+      },
+      setPatched(inputs) {
+        if (inputs.has('clock')) return;
+        for (const lane of lanes) emit(LANES[lane].toLowerCase(), { type: 'stop', time: ctx.currentTime });
       },
       getStatus() {
         const now = ctx.currentTime;

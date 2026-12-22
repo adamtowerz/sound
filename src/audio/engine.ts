@@ -42,6 +42,8 @@ const CONTROL_RATE_MS = 10;
 interface Route {
   target: string;
   port: string;
+  /** Notes sent down this wire and not yet ended, so unplugging it can end them. */
+  held: Set<number>;
 }
 
 export class AudioEngine {
@@ -153,14 +155,19 @@ export class AudioEngine {
 
   /** Sends a note event out of a node's port, e.g. from the on-screen keyboard. */
   emit(nodeId: string, port: string, event: ModuleEvent) {
-    for (const route of this.eventRoutes.get(`${nodeId}:${port}`) ?? []) {
-      this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
-      const key = `${route.target}:${route.port}`;
-      const events = this.gateEvents.get(key) ?? [];
-      events.push(event);
-      if (events.length > 32) events.splice(0, events.length - 32);
-      this.gateEvents.set(key, events);
-    }
+    for (const route of this.eventRoutes.get(`${nodeId}:${port}`) ?? []) this.deliver(route, event);
+  }
+
+  private deliver(route: Route, event: ModuleEvent) {
+    if (event.type === 'noteOn') route.held.add(event.note);
+    else if (event.type === 'noteOff') route.held.delete(event.note);
+    this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+    const key = `${route.target}:${route.port}`;
+    const events = this.gateEvents.get(key) ?? [];
+    events.push(event);
+    // Long enough that a note held under a busy melody is still on record.
+    if (events.length > 128) events.splice(0, events.length - 128);
+    this.gateEvents.set(key, events);
   }
 
   /**
@@ -175,6 +182,7 @@ export class AudioEngine {
     for (const e of events) {
       if (e.time > now) continue;
       if (e.type === 'trigger' || e.type === 'reset') held = now - e.time < 0.05 ? 1 : 0;
+      else if (e.type === 'stop') continue;
       else held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
     }
     return held > 0;
@@ -307,6 +315,8 @@ export class AudioEngine {
   }
 
   private rebuildEventRoutes() {
+    const wire = (source: string, r: Route) => `${source}->${r.target}:${r.port}`;
+    const before = new Map([...this.eventRoutes].flatMap(([source, routes]) => routes.map((r) => [wire(source, r), r] as const)));
     this.eventRoutes.clear();
     const ranks = eventRanks(this.built);
     for (const e of this.built.edges) {
@@ -315,8 +325,16 @@ export class AudioEngine {
       if (!kind || kind === 'audio') continue;
       const key = `${e.source}:${e.sourceHandle}`;
       const routes = this.eventRoutes.get(key) ?? [];
-      routes.push({ target: e.target, port: e.targetHandle });
+      const route: Route = { target: e.target, port: e.targetHandle, held: new Set() };
+      const id = wire(key, route);
+      route.held = before.get(id)?.held ?? route.held;
+      before.delete(id);
+      routes.push(route);
       this.eventRoutes.set(key, routes);
+    }
+    // Wires that are gone take their held notes with them.
+    for (const route of before.values()) {
+      for (const note of [...route.held]) this.deliver(route, { type: 'noteOff', note, time: this.now() });
     }
     for (const routes of this.eventRoutes.values()) routes.sort((a, b) => (ranks.get(b.target) ?? 0) - (ranks.get(a.target) ?? 0));
   }
