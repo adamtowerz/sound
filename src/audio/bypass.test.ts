@@ -13,3 +13,7 @@ it.each(MODULES.map((m) => [m.type, m] as const))('%s: passes inputs only to out
 it('every processor passes its signal through when disabled', () => {
   for (const m of MODULES.filter((m) => m.category === 'processor')) expect(Object.values(m.bypass ?? {})).toEqual(['in']);
 });
+
+it('an arranger plays nothing when disabled, rather than every lane at once', () => {
+  expect(MODULES.find((m) => m.type === 'arranger')!.bypass).toBeUndefined();
+});

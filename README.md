@@ -43,10 +43,10 @@ passed to `<Tldraw licenseKey=…>`.
 - **Disable modules** from the same menu, one or a whole selection at once (and
   Enable to bring them back). Their headers go grey. A disabled module that
   works on a signal passes it through untouched (Filter, Amp, Delay, Reverb,
-  either Compressor, Limiter, Rate, Valve); a Crossover sends it all out of MID, and
-  an Arranger sends its clock down every lane. Anything that makes a signal
-  goes quiet: Oscillator, Noise, LFO and Envelope put out 0, Clock, Keys and
-  Sequencer send nothing, and Output is silent. Sequencers and clocks keep
+  either Compressor, Limiter, Rate, Valve); a Crossover sends it all out of MID.
+  Anything that makes a signal, or decides what plays, goes quiet: Oscillator,
+  Noise, LFO and Envelope put out 0, Clock, Keys, Sequencer and Arranger send
+  nothing, and Output is silent. Sequencers and clocks keep
   counting while disabled, so they come back in time. A macro is disabled as
   one: its first input of each kind (sound, notes, clock) goes straight to its
   first output of that kind, and its other outputs go quiet.
