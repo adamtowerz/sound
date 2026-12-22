@@ -1,3 +1,4 @@
+import { modulated, PITCH_STEPS_PER_SECOND, recentSteps, steady } from '../dsp/pitch';
 import type { ModuleDefinition } from '../types';
 import { glide, mtof, num } from '../util';
 
@@ -55,6 +56,33 @@ export const oscillator: ModuleDefinition = {
       return { osc, gain };
     });
 
+    // What cables are doing to the pitch can only be read from the signals
+    // themselves. Tapped while there's a cable, so the rest cost nothing.
+    const tap = (source: AudioNode) => {
+      let analyser: AnalyserNode | undefined;
+      let samples = new Float32Array(0);
+      return {
+        follow(patched: boolean) {
+          if (patched === !!analyser) return;
+          if (analyser) {
+            source.disconnect(analyser);
+            analyser = undefined;
+          } else {
+            analyser = new AnalyserNode(ctx, { fftSize: 2048 });
+            samples = new Float32Array(analyser.fftSize);
+            source.connect(analyser);
+          }
+        },
+        read(steps: number, skip: number, still: number) {
+          if (!analyser) return Array.from({ length: steps }, () => steady(still));
+          analyser.getFloatTimeDomainData(samples);
+          return recentSteps(samples, ctx.sampleRate / PITCH_STEPS_PER_SECOND, steps, skip);
+        },
+      };
+    };
+    const fmTap = tap(fm);
+    const detuneTap = tap(detune);
+
     const held = new Set<number>();
     let sounding: number[] = [];
     /** What was sounding when the notes being released at `time` started letting go. */
@@ -84,6 +112,22 @@ export const oscillator: ModuleDefinition = {
           case 'fmAmount': glide(fm.gain, num(value), ctx); break;
           case 'level': glide(out.gain, num(value), ctx); break;
         }
+      },
+      setPatched(inputs) {
+        fmTap.follow(inputs.has('fm'));
+        detuneTap.follow(inputs.has('detune'));
+      },
+      getPitch(since) {
+        // Whole steps on the audio clock, so none is read twice or missed however uneven the screen's frames.
+        const now = ctx.currentTime;
+        const from = since || now - 1 / PITCH_STEPS_PER_SECOND;
+        const steps = Math.floor((now - from) * PITCH_STEPS_PER_SECOND + 1e-6);
+        const until = from + steps / PITCH_STEPS_PER_SECOND;
+        const skip = Math.max(0, Math.round((now - until) * ctx.sampleRate));
+        const sounding = voices.filter((v) => v.gain.gain.value > 0.05).map((v) => v.osc.frequency.value);
+        const bend = fmTap.read(steps, skip, 0);
+        const cents = detuneTap.read(steps, skip, detune.offset.value);
+        return { until, steps: bend.map((f, i) => sounding.map((base) => modulated(base, f, cents[i]))) };
       },
       getStatus() {
         return { values: { frequency: voices[0].osc.frequency.value } };
