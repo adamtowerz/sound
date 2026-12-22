@@ -26,6 +26,8 @@ export const crossover: ModuleDefinition = {
     { id: 'lowSplit', label: 'Low / mid', type: 'number', min: 20, max: 20000, default: 200, scale: 'log', unit: 'Hz' },
     { id: 'highSplit', label: 'Mid / high', type: 'number', min: 20, max: 20000, default: 2500, scale: 'log', unit: 'Hz' },
   ],
+  // The whole signal on one band: on all three, putting them back together would triple it.
+  bypass: { mid: 'in' },
   create({ ctx }, p) {
     const input = new GainNode(ctx);
     const nodes: AudioNode[] = [input];

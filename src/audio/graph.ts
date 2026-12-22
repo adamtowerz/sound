@@ -10,6 +10,8 @@ export interface GraphNode {
   id: string;
   type: string;
   params: ParamValues;
+  /** Passes its input through, or goes quiet, instead of doing its job (see ModuleDefinition.bypass). */
+  disabled?: boolean;
 }
 
 export interface GraphEdge {
@@ -30,6 +32,8 @@ export interface GraphDiff {
   addedNodes: GraphNode[];
   removedNodes: GraphNode[];
   paramChanges: { id: string; param: string; value: ParamValues[string] }[];
+  /** Modules switched on or off. */
+  toggledNodes: GraphNode[];
   addedEdges: GraphEdge[];
   removedEdges: GraphEdge[];
 }
@@ -43,7 +47,7 @@ export function edgeKey(e: GraphEdge): string {
 export function diffGraph(prev: AudioGraph, next: AudioGraph): GraphDiff {
   const prevNodes = new Map(prev.nodes.map((n) => [n.id, n]));
   const nextNodes = new Map(next.nodes.map((n) => [n.id, n]));
-  const diff: GraphDiff = { addedNodes: [], removedNodes: [], paramChanges: [], addedEdges: [], removedEdges: [] };
+  const diff: GraphDiff = { addedNodes: [], removedNodes: [], paramChanges: [], toggledNodes: [], addedEdges: [], removedEdges: [] };
   // A node whose type changed is replaced, which also reconnects its edges.
   const replaced = new Set<string>();
 
@@ -55,7 +59,9 @@ export function diffGraph(prev: AudioGraph, next: AudioGraph): GraphDiff {
       diff.removedNodes.push(old);
       diff.addedNodes.push(n);
       replaced.add(id);
-    } else if (old.params !== n.params) {
+    } else {
+      if (!!old.disabled !== !!n.disabled) diff.toggledNodes.push(n);
+      if (old.params === n.params) continue;
       for (const [param, value] of Object.entries(n.params)) {
         if (old.params[param] !== value) diff.paramChanges.push({ id, param, value });
       }

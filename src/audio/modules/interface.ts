@@ -71,6 +71,38 @@ export const controlIn: ModuleDefinition = {
   },
 };
 
+/**
+ * What the engine builds for an Audio out: the same, plus a way for the
+ * macro's input to go straight to it while the macro is disabled (see
+ * compile.ts). Never on a canvas.
+ */
+export const macroOut: ModuleDefinition = {
+  type: 'macroOut',
+  label: 'Audio out',
+  category: 'interface',
+  description: 'An audio output of a macro.',
+  inputs: [
+    { id: 'in', label: 'In', kind: 'audio' },
+    { id: 'through', label: 'Through', kind: 'audio' },
+  ],
+  outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
+  params: [name('Out')],
+  bypass: { out: 'through' },
+  create({ ctx }) {
+    const node = new GainNode(ctx);
+    const through = new GainNode(ctx);
+    return {
+      inputs: { in: node, through },
+      outputs: { out: node },
+      setParam() {},
+      dispose() {
+        node.disconnect();
+        through.disconnect();
+      },
+    };
+  },
+};
+
 export const INTERFACE: ModuleDefinition[] = [
   passage('audioIn', 'Audio in', 'in', 'audio', 'In', 'A socket on the macro that takes sound.'),
   controlIn,

@@ -18,5 +18,6 @@ export const upward: ModuleDefinition = {
     { id: 'lift', label: 'Lift', kind: 'audio' },
   ],
   params: compressor.params.map((p) => (p.id === 'threshold' && p.type === 'number' ? { ...p, default: -36 } : p)),
+  bypass: compressor.bypass,
   create: (mc, p) => createCompressor(mc, p, 'lift'),
 };

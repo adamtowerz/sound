@@ -127,10 +127,23 @@ export function setModuleParams(editor: Editor, id: TLShapeId, changes: ParamVal
   editor.updateShape({ id, type: 'module', props: { macro: { ...macro, shapes } } });
 }
 
+/** A disabled macro passes its first input of each kind to its first output of that kind. */
+const bypassOf = (content: MacroContent): Record<string, string> => {
+  const first = (side: 'in' | 'out', type: string) => interfaceNodes(content.shapes, side).find((s) => s.props.moduleType === type)?.id;
+  return Object.fromEntries(
+    ['audio', 'notes', 'clock'].flatMap((kind) => {
+      const from = first('in', `${kind}In`);
+      const to = first('out', `${kind}Out`);
+      return from && to ? [[to, from]] : [];
+    }),
+  );
+};
+
 export const patchOf: (content: MacroContent) => Patch = derived((content) => ({
-  nodes: modulesIn(content).map((s) => ({ id: s.id, type: s.props.moduleType, params: s.props.params, patch: isMacro(s) ? patchOf(s.props.macro) : undefined })),
+  nodes: modulesIn(content).map((s) => ({ id: s.id, type: s.props.moduleType, params: s.props.params, disabled: s.props.disabled, patch: isMacro(s) ? patchOf(s.props.macro) : undefined })),
   edges: edgesIn(content),
   audioOuts: interfaceNodes(content.shapes, 'out').flatMap((s) => (s.props.moduleType === 'audioOut' ? [s.id] : [])),
+  bypass: bypassOf(content),
 }));
 
 /** The part of a macro's canvas worth picturing: its modules, without the interface nodes, which are the macro's own edges. */
@@ -145,7 +158,7 @@ const boundsOf = derived((content) => {
 });
 
 export interface Miniature {
-  boxes: { id: string; label: string; type: string; x: number; y: number; width: number; height: number }[];
+  boxes: { id: string; label: string; type: string; disabled: boolean; x: number; y: number; width: number; height: number }[];
   /** Cables, with where each gets its signal. `gate`: notes or ticks, arriving at the given input. */
   cables: { source: string; port: string; target: string; targetPort: string; gate: boolean; from: { x: number; y: number }; to: { x: number; y: number } }[];
 }
@@ -174,6 +187,7 @@ export const miniatureOf = derived((content): Miniature => {
         id: s.id,
         label: facts.def?.label ?? '',
         type: s.props.moduleType,
+        disabled: !!s.props.disabled,
         x: left + (s.x - bounds.x) * scale,
         y: top + (s.y - bounds.y) * scale,
         width: facts.layout.width * scale,

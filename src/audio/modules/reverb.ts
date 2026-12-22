@@ -26,6 +26,7 @@ export const reverb: ModuleDefinition = {
     { id: 'damping', label: 'Damp', type: 'number', min: 200, max: 20000, default: 6000, scale: 'log', unit: 'Hz' },
     { id: 'mix', label: 'Mix', type: 'number', min: 0, max: 1, default: 0.3 },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const node = new AudioWorkletNode(ctx, REVERB_PROCESSOR, {
       outputChannelCount: [2],

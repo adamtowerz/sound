@@ -29,6 +29,7 @@ export const rate: ModuleDefinition = {
     { id: 'swing', label: 'Swing', type: 'number', min: 0, max: 0.9, default: 0 },
     { id: 'shift', label: 'Shift', type: 'number', min: 0, max: 15, default: 0, integer: true },
   ],
+  bypass: { out: 'clock' },
   create({ ctx, emit }, initial) {
     const p = { ...initial };
     const whole = (id: string, min: number) => Math.max(min, Math.round(num(p[id])));

@@ -10,8 +10,8 @@ export function getAudioGraph(editor: Editor): AudioGraph {
   const patch: Patch = { nodes: [], edges: [] };
   for (const shape of editor.getCurrentPageShapes()) {
     if (editor.isShapeOfType(shape, 'module')) {
-      const { moduleType, params } = shape.props;
-      patch.nodes.push({ id: shape.id, type: moduleType, params, patch: isMacro(shape) ? patchOf(shape.props.macro) : undefined });
+      const { moduleType, params, disabled } = shape.props;
+      patch.nodes.push({ id: shape.id, type: moduleType, params, disabled, patch: isMacro(shape) ? patchOf(shape.props.macro) : undefined });
     } else if (editor.isShapeOfType(shape, 'wire')) {
       const { start, end } = getWireBindings(editor, shape.id);
       if (!start || !end) continue;
@@ -31,7 +31,7 @@ function sameGraph(a: AudioGraph, b: AudioGraph): boolean {
     a.nodes.length === b.nodes.length &&
     a.edges.length === b.edges.length &&
     // Params objects are immutable, so an unchanged module keeps the same one.
-    a.nodes.every((n, i) => n.id === b.nodes[i].id && n.type === b.nodes[i].type && n.params === b.nodes[i].params) &&
+    a.nodes.every((n, i) => n.id === b.nodes[i].id && n.type === b.nodes[i].type && n.params === b.nodes[i].params && n.disabled === b.nodes[i].disabled) &&
     a.edges.every((e, i) => {
       const o = b.edges[i];
       return e.source === o.source && e.sourceHandle === o.sourceHandle && e.target === o.target && e.targetHandle === o.targetHandle;

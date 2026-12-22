@@ -155,5 +155,11 @@ export interface ModuleDefinition {
   inputs: PortSpec[];
   outputs: PortSpec[];
   params: ParamSpec[];
+  /**
+   * What each output carries while the module is disabled: the input (by port
+   * id) passed straight through to it. Outputs not listed go quiet: 0 for
+   * audio and modulation, no events for notes and triggers.
+   */
+  bypass?: Record<string, string>;
   create(mc: ModuleContext, params: ParamValues): ModuleInstance;
 }

@@ -15,6 +15,7 @@ export const amp: ModuleDefinition = {
     { id: 'level', label: 'Level', type: 'number', min: 0, max: 2, default: 1 },
     { id: 'cvDepth', label: 'CV depth', type: 'number', min: -2, max: 2, default: 1 },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const vca = new GainNode(ctx, { gain: num(p.level) });
     // Inputs must be AudioNodes, so CV reaches the gain param through a

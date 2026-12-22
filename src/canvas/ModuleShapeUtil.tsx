@@ -39,6 +39,7 @@ declare module 'tldraw' {
       params: ParamValues;
       /** What's inside, if it's a macro (see macros.ts). */
       macro?: MacroContent;
+      disabled?: boolean;
     };
   }
 }
@@ -51,6 +52,8 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
   static override props: RecordProps<ModuleShape> = {
     moduleType: T.string,
     params: T.dict(T.string, T.or(T.number, T.string)),
+    // Optional, so documents saved before it existed still load.
+    disabled: T.boolean.optional(),
     // The records inside were checked by the canvas they were made on.
     macro: T.object({ name: T.string, shapes: T.arrayOf(T.any), bindings: T.arrayOf(T.any) }).optional() as T.Validatable<MacroContent | undefined>,
   };
@@ -156,16 +159,17 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
     },
   };
 
-  const warn = isWarning(def, params);
+  const disabled = !!shape.props.disabled;
+  const warn = !disabled && isWarning(def, params);
   const live = (id: string) => liveValue(def, params, connections.inputs, id);
   const { band } = layout;
 
   return (
     <HTMLContainer
-      className={`module ${band.kind === 'macro' ? 'macro' : ''} ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}
+      className={`module ${band.kind === 'macro' ? 'macro' : ''} ${selected ? 'selected' : ''} ${warn ? 'warn' : ''} ${disabled ? 'disabled' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <ModuleHeader def={def} nodeId={nodeId} params={params} liveValue={live} badge={focus === 'focused' ? 'Focus' : previewing ? 'Solo' : undefined} warn={warn} parts={shape.props.macro && moduleCount(shape.props.macro)} />
+      <ModuleHeader def={def} nodeId={nodeId} params={params} liveValue={live} badge={focus === 'focused' ? 'Focus' : previewing ? 'Solo' : undefined} warn={warn} disabled={disabled} parts={shape.props.macro && moduleCount(shape.props.macro)} />
       {band.x > 0 && (
         <div className="knob-column interactive" {...controlProps}>
           {layout.rows.map((row) => (
@@ -298,7 +302,7 @@ function isWarning(def: ModuleDefinition, params: ParamValues) {
 }
 
 /** Status light, name, and one live readout. */
-function ModuleHeader({ def, nodeId, params, liveValue, badge, warn, parts }: { def: ModuleDefinition; nodeId: string; params: ParamValues; liveValue(id: string): number; badge?: string; warn: boolean; parts?: number }) {
+function ModuleHeader({ def, nodeId, params, liveValue, badge, warn, disabled, parts }: { def: ModuleDefinition; nodeId: string; params: ParamValues; liveValue(id: string): number; badge?: string; warn: boolean; disabled: boolean; parts?: number }) {
   const led = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const paramsRef = useRef(params);
@@ -317,9 +321,10 @@ function ModuleHeader({ def, nodeId, params, liveValue, badge, warn, parts }: { 
     if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
     if (def.category === 'interface' && !analyser) activity = engine.isGateOpen(nodeId, 'in') ? 1 : 0;
     if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
+    if (disabled) activity = 0;
     const color = warn ? COLORS.warning : activityColor('#3A424C', COLORS.bright, activity * 1.4);
     if (led.current && color !== light.current) led.current.style.background = light.current = color;
-    const value = parts !== undefined ? `${parts} ${parts === 1 ? 'module' : 'modules'}` : readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
+    const value = disabled ? 'Disabled' : parts !== undefined ? `${parts} ${parts === 1 ? 'module' : 'modules'}` : readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
   });
 

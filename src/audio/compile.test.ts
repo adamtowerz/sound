@@ -71,4 +71,38 @@ describe('compiling macros', () => {
     const loop: Patch = { nodes: [node('i', 'notesIn'), node('o', 'notesOut')], edges: [edge('i.out -> o.in')] };
     expect(() => compile({ nodes: [node('k', 'keys'), node('m', MACRO, loop)], edges: ['m.o -> m.i', 'k.notes -> m.i'].map(edge) })).not.toThrow();
   });
+
+  describe('disabled', () => {
+    const off = (n: PatchNode): PatchNode => ({ ...n, disabled: true });
+    const disabled = (patch: Patch) => compile(patch).nodes.filter((n) => n.disabled).map((n) => n.id);
+
+    it('passes a macro’s sound through as a whole, switching only its outputs', () => {
+      const m: Patch = { ...filterMacro, nodes: [...filterMacro.nodes, node('extra', 'audioOut')], audioOuts: ['out', 'extra'], bypass: { out: 'in' } };
+      const patch = (macro: PatchNode): Patch => ({ nodes: [node('osc', 'oscillator'), macro, node('o', 'output')], edges: ['osc.out -> m.in', 'm.out -> o.in'].map(edge) });
+      const on = patch(node('m', MACRO, m));
+      expect(disabled(on)).toEqual([]);
+      expect(disabled(patch(off(node('m', MACRO, m))))).toEqual(['m/out', 'm/extra']);
+      // Same cables either way, so nothing is rebuilt and the engine can fade.
+      expect(wires(on)).toContain('m/in:out->m/out:through');
+      expect(wires(patch(off(node('m', MACRO, m))))).toEqual(wires(on));
+      expect(validEdges(compile(on)).edges).toHaveLength(compile(on).edges.length);
+    });
+
+    it('routes events around a disabled macro, and holds back those made inside', () => {
+      const m: Patch = { nodes: [node('c', 'clockIn'), node('r', 'rate'), node('o', 'clockOut')], edges: ['c.out -> r.clock', 'r.out -> o.in'].map(edge), bypass: { o: 'c' } };
+      const patch = (macro: PatchNode): Patch => ({ nodes: [node('clk', 'clock'), macro, node('seq', 'sequencer')], edges: ['clk.clock -> m.c', 'm.o -> seq.clock'].map(edge) });
+      expect(wires(patch(node('m', MACRO, m)))).toContain('m/r:out->seq:clock');
+      const bypassed = wires(patch(off(node('m', MACRO, m))));
+      expect(bypassed).toContain('clk:clock->seq:clock');
+      expect(bypassed).toContain('clk:clock->m/r:clock');
+      expect(bypassed).not.toContain('m/r:out->seq:clock');
+    });
+
+    it('silences an Output anywhere inside a disabled macro, and keeps modules disabled inside an enabled one', () => {
+      const inner: Patch = { nodes: [off(node('f', 'filter')), node('o', 'output')], edges: [] };
+      const outer: Patch = { nodes: [node('n', MACRO, inner)], edges: [] };
+      expect(disabled({ nodes: [node('m', MACRO, outer)], edges: [] })).toEqual(['m/n/f']);
+      expect(disabled({ nodes: [off(node('m', MACRO, outer))], edges: [] })).toEqual(['m/n/f', 'm/n/o']);
+    });
+  });
 });

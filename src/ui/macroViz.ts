@@ -36,14 +36,14 @@ export function drawMiniature(g: CanvasRenderingContext2D, width: number, height
   setFont(g, `600 7px 'Barlow Condensed', sans-serif`);
   for (const b of picture.boxes) {
     const id = insideId(macro, b.id);
-    g.fillStyle = COLORS.face;
+    g.fillStyle = b.disabled ? COLORS.disabled : COLORS.face;
     g.fillRect(b.x, b.y, b.width, b.height);
 
     const status = engine.getStatus(id);
     const analyser = engine.getAnalyser(id);
     // An envelope or LFO is its value; a sound is its level.
     const slow = b.type === 'envelope' || b.type === 'lfo';
-    const level = PLAYERS.has(b.type) ? (status?.playing ? 1 : 0) : !analyser ? 0 : slow ? Math.min(1, Math.abs(latest(analyser))) : meterUnit(levels(analyser).rms);
+    const level = b.disabled ? 0 : PLAYERS.has(b.type) ? (status?.playing ? 1 : 0) : !analyser ? 0 : slow ? Math.min(1, Math.abs(latest(analyser))) : meterUnit(levels(analyser).rms);
     const inside = b.height - 2;
     const top = (unit: number) => b.y + 1 + (1 - unit) * inside;
     g.fillStyle = FILL;
@@ -62,7 +62,7 @@ export function drawMiniature(g: CanvasRenderingContext2D, width: number, height
     if (b.width > 26 && b.height > 11) {
       const fits = (text: string) => g.measureText(text).width <= b.width - 5;
       const label = [b.label, b.label.split(' ')[0]].find(fits);
-      g.fillStyle = COLORS.bright;
+      g.fillStyle = b.disabled ? COLORS.disabledText : COLORS.bright;
       if (label) g.fillText(label, b.x + 3, b.y + 8);
     }
   }

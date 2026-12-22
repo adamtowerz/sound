@@ -17,6 +17,7 @@ export const filter: ModuleDefinition = {
     { id: 'resonance', label: 'Res', type: 'number', min: 0.1, max: 30, default: 1, scale: 'log' },
     { id: 'modDepth', label: 'Mod depth', type: 'number', min: 0, max: 10000, default: 1000, unit: 'Hz' },
   ],
+  bypass: { out: 'in' },
   create({ ctx }, p) {
     const biquad = new BiquadFilterNode(ctx, {
       type: p.mode as BiquadFilterType,

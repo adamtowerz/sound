@@ -14,6 +14,8 @@
   --panel: #1a1e23;
   --node: #1c2026;
   --node-header: #20252c;
+  --disabled: #41474f;
+  --disabled-text: #8d959e;
   --band: #181c21;
   --line: #2c323a;
   --face: #23282f;
@@ -242,6 +244,16 @@ body,
 
 .module.warn > header .readout {
   color: var(--warning);
+}
+
+/* Disabled: the header is a flat grey slab with nothing bright on it. */
+.module.disabled > header {
+  background: var(--disabled);
+}
+
+.module.disabled > header .title,
+.module.disabled > header .readout {
+  color: var(--disabled-text);
 }
 
 .badge {

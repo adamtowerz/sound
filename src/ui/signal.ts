@@ -64,6 +64,8 @@ export function formatDb(linear: number): string {
 /** Design tokens shared by canvas-drawn UI; mirrors the CSS variables in styles.css. */
 export const COLORS = {
   bg: '#14171B',
+  disabled: '#41474F',
+  disabledText: '#8D959E',
   band: '#181C21',
   line: '#2C323A',
   face: '#23282F',

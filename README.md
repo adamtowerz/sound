@@ -40,6 +40,16 @@ passed to `<Tldraw licenseKey=…>`.
 - **Right-click a module** for its own commands, above tldraw's usual ones:
   Clear pattern (Sequencer), Clear song (Arranger), and Reset knobs (every
   module; a pattern or song is kept).
+- **Disable modules** from the same menu, one or a whole selection at once (and
+  Enable to bring them back). Their headers go grey. A disabled module that
+  works on a signal passes it through untouched (Filter, Amp, Delay, Reverb,
+  either Compressor, Limiter, Rate, Valve); a Crossover sends it all out of MID.
+  Anything that makes a signal, or decides what plays, goes quiet: Oscillator,
+  Noise, LFO and Envelope put out 0, Clock, Keys, Sequencer and Arranger send
+  nothing, and Output is silent. Sequencers and clocks keep
+  counting while disabled, so they come back in time. A macro is disabled as
+  one: its first input of each kind (sound, notes, clock) goes straight to its
+  first output of that kind, and its other outputs go quiet.
 - **Focus audio** on a module from its right-click menu to keep hearing it
   whatever you select. It gets a purple edge, and "Audio on" at the top right
   becomes "Audio focused"; click that to go to the module. Unfocus audio, in the
@@ -237,6 +247,12 @@ parameters and has a `create()` returning a `ModuleInstance` (its input/output
 AudioNodes, `setParam`, optional `onEvent`, `dispose`). The canvas renders any
 module generically from its definition, so adding a module means adding one
 file to `src/audio/modules/` and listing it in `modules/index.ts`.
+
+**Disabling is the engine's job.** A module only says which input stands in for
+each output (`ModuleDefinition.bypass`); outputs it doesn't list go quiet. The
+engine keeps the module running behind a switch (`Switches` in `engine.ts`):
+audio is crossfaded, and events are held back or forwarded. A macro's insides
+are left running too: `compile.ts` switches it at its outputs.
 
 **Three kinds of signal.** `audio` ports are Web Audio connections, used for
 both sound and modulation (modulation inputs go through a gain node that sets

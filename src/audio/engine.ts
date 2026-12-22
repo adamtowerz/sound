@@ -16,6 +16,8 @@ export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'erro
 interface LiveModule {
   node: GraphNode;
   instance: ModuleInstance;
+  /** Between the module and its cables, so it can be disabled. */
+  switches: Switches;
   /** Taps for scopes, by output port id ('' is what stands for the module as a whole); created on demand. */
   analysers: Record<string, AnalyserNode>;
   /** Generic parameter inputs (see patchable.ts), by port id. */
@@ -35,6 +37,24 @@ interface ParamInput {
   sampler?: AnalyserNode;
   /** The value last passed to setParam by the sampler. */
   applied?: number;
+}
+
+/**
+ * A module's audio connections as its cables see them. Disabling fades the
+ * module's own signal out and, where its definition says so, its input in.
+ * The module itself keeps running, so it's in step when it comes back.
+ */
+interface Switches {
+  /** Stand in front of the inputs that can be passed through, by port id. */
+  inputs: Record<string, GainNode>;
+  /** What each audio output's cables carry, by port id. */
+  outputs: Record<string, GainNode>;
+  /** The module's own signal, on its way to each output (or to the speakers). */
+  own: GainNode[];
+  /** Inputs passed straight to outputs. Only connected while they're needed. */
+  through: { from: AudioNode; fade: GainNode; delay: DelayNode }[];
+  /** Pending disconnection of `through`, once it has faded out. */
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 /** How often control-rate parameters follow their cables. */
@@ -158,13 +178,38 @@ export class AudioEngine {
 
   /** Sends a note event out of a node's port, e.g. from the on-screen keyboard. */
   emit(nodeId: string, port: string, event: ModuleEvent) {
+    // Disabled modules keep going, unheard.
+    if (!this.modules.get(nodeId)?.node.disabled) this.send(nodeId, port, event);
+  }
+
+  private send(nodeId: string, port: string, event: ModuleEvent) {
     for (const route of this.eventRoutes.get(`${nodeId}:${port}`) ?? []) this.deliver(route, event);
+  }
+
+  /** Ends whatever a module's event outputs (or just one of them) have started: held notes, and ticks. */
+  private quieten(nodeId: string, only?: string) {
+    const live = this.modules.get(nodeId);
+    const time = this.now();
+    for (const port of (live && getModule(live.node.type)?.outputs) ?? []) {
+      if (port.kind === 'audio' || (only !== undefined && port.id !== only)) continue;
+      if (port.kind === 'trigger') this.send(nodeId, port.id, { type: 'stop', time });
+      for (const route of this.eventRoutes.get(`${nodeId}:${port.id}`) ?? []) {
+        for (const note of [...route.held]) this.deliver(route, { type: 'noteOff', note, time });
+      }
+    }
   }
 
   private deliver(route: Route, event: ModuleEvent) {
     if (event.type === 'noteOn') route.held.add(event.note);
-    else if (event.type === 'noteOff') route.held.delete(event.note);
-    this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+    // Already ended here, or never started (its module was disabled then).
+    else if (event.type === 'noteOff' && !route.held.delete(event.note)) return;
+    const target = this.modules.get(route.target);
+    target?.instance.onEvent?.(route.port, event);
+    if (target?.node.disabled) {
+      for (const [out, input] of Object.entries(getModule(target.node.type)?.bypass ?? {})) {
+        if (input === route.port) this.send(route.target, out, event);
+      }
+    }
     const key = `${route.target}:${route.port}`;
     const events = this.gateEvents.get(key) ?? [];
     events.push(event);
@@ -207,7 +252,7 @@ export class AudioEngine {
     const def = getModule(live.node.type);
     if (def?.category === 'output') return this.masterAnalyser;
     const main = monitorOf(live);
-    const out = portId === undefined ? main : live.instance.outputs[portId];
+    const out = portId === undefined ? main : live.switches.outputs[portId];
     if (!out) return null;
     const key = out === main ? '' : portId!;
     if (!live.analysers[key]) out.connect((live.analysers[key] = new AnalyserNode(this.ctx, { fftSize: 2048 })));
@@ -236,6 +281,7 @@ export class AudioEngine {
       if (n.id === this.previewNode) this.clearPreviewTap();
       const live = this.modules.get(n.id);
       live?.instance.dispose();
+      if (live) disposeSwitches(live.switches);
       for (const a of Object.values(live?.analysers ?? {})) a.disconnect();
       for (const input of Object.values(live?.paramInputs ?? {})) {
         input.depth.disconnect();
@@ -250,15 +296,17 @@ export class AudioEngine {
         console.warn(`Unknown module type "${n.type}"`);
         continue;
       }
+      const speakers = new GainNode(ctx, { gain: n.disabled ? 0 : 1 });
+      if (def.category === 'output') speakers.connect(this.masterBus);
       const instance = def.create(
         {
           ctx,
-          destination: this.masterBus,
+          destination: speakers,
           emit: (port, event) => this.emit(n.id, port, event),
         },
         withDefaults(def, n.params),
       );
-      this.modules.set(n.id, { node: n, instance, analysers: {}, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
+      this.modules.set(n.id, { node: n, instance, switches: createSwitches(ctx, def, instance, speakers, !!n.disabled), analysers: {}, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
     }
     for (const c of diff.paramChanges) {
       const live = this.modules.get(c.id);
@@ -269,6 +317,10 @@ export class AudioEngine {
         if (input.param.id === c.param) input.applied = undefined;
       }
     }
+    for (const n of diff.toggledNodes) {
+      const live = this.modules.get(n.id);
+      if (live) setSwitches(ctx, live.switches, !!n.disabled);
+    }
     for (const e of diff.addedEdges) this.connect(e, true);
 
     for (const n of this.wanted.nodes) {
@@ -278,6 +330,8 @@ export class AudioEngine {
     this.built = this.wanted;
     this.rebuildEventRoutes();
     this.updatePatched();
+    // Either way, what it had started isn't its to finish any more.
+    for (const n of diff.toggledNodes) this.quieten(n.id);
     const touched = (n: GraphNode) => n.id === this.previewNode;
     if (this.previewNode !== this.findPreviewNode() || diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
   }
@@ -304,8 +358,8 @@ export class AudioEngine {
     const to = this.modules.get(e.target);
     if (!from || !to) return;
     if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // event edges are routed, not wired
-    const out = from.instance.outputs[e.sourceHandle];
-    const input = to.instance.inputs[e.targetHandle] ?? to.paramInputs[e.targetHandle]?.depth;
+    const out = from.switches.outputs[e.sourceHandle];
+    const input = to.switches.inputs[e.targetHandle] ?? to.instance.inputs[e.targetHandle] ?? to.paramInputs[e.targetHandle]?.depth;
     if (!out || !input) return;
     if (on) {
       out.connect(input);
@@ -356,6 +410,9 @@ export class AudioEngine {
       if (this.patched.get(id) === key) continue;
       this.patched.set(id, key);
       live.instance.setPatched?.(ports);
+      if (!live.node.disabled) continue;
+      // Nothing is coming through any more.
+      for (const [out, input] of Object.entries(getModule(live.node.type)?.bypass ?? {})) if (!ports.has(input)) this.quieten(id, out);
     }
   }
 
@@ -392,9 +449,53 @@ export class AudioEngine {
 export const engine = new AudioEngine();
 
 /** The node that stands for a module as a whole, if it makes any audio. */
-function monitorOf({ node, instance }: LiveModule): AudioNode | undefined {
+function monitorOf({ node, instance, switches }: LiveModule): AudioNode | undefined {
   const port = getModule(node.type)?.outputs.find((p) => p.kind === 'audio');
-  return instance.monitor ?? (port && instance.outputs[port.id]);
+  return instance.monitor ?? (port && switches.outputs[port.id]);
+}
+
+function createSwitches(ctx: AudioContext, def: ModuleDefinition, instance: ModuleInstance, speakers: GainNode, disabled: boolean): Switches {
+  const s: Switches = { inputs: {}, outputs: {}, own: [speakers], through: [] };
+  for (const [port, node] of Object.entries(instance.outputs)) {
+    const own = new GainNode(ctx, { gain: disabled ? 0 : 1 });
+    s.outputs[port] = new GainNode(ctx);
+    node.connect(own).connect(s.outputs[port]);
+    s.own.push(own);
+    const input = def.bypass?.[port];
+    if (!input || !instance.inputs[input]) continue;
+    if (!s.inputs[input]) (s.inputs[input] = new GainNode(ctx)).connect(instance.inputs[input]);
+    // No delay, except in a feedback loop: Web Audio silences loops without a
+    // DelayNode, which a disabled Delay would otherwise leave behind.
+    const delay = new DelayNode(ctx, { delayTime: 0 });
+    const fade = new GainNode(ctx, { gain: 0 });
+    delay.connect(fade).connect(s.outputs[port]);
+    s.through.push({ from: s.inputs[input], delay, fade });
+  }
+  if (disabled) setSwitches(ctx, s, true);
+  return s;
+}
+
+function setSwitches(ctx: AudioContext, s: Switches, disabled: boolean) {
+  clearTimeout(s.timer);
+  for (const own of s.own) glide(own.gain, disabled ? 0 : 1, ctx);
+  for (const { from, delay, fade } of s.through) {
+    if (disabled) from.connect(delay);
+    glide(fade.gain, disabled ? 1 : 0, ctx);
+  }
+  if (disabled) return;
+  // Left connected, a silent way through could still make a feedback loop.
+  s.timer = setTimeout(() => {
+    for (const { from, delay } of s.through) from.disconnect(delay);
+  }, 100);
+}
+
+function disposeSwitches(s: Switches) {
+  clearTimeout(s.timer);
+  for (const node of [...Object.values(s.inputs), ...Object.values(s.outputs), ...s.own]) node.disconnect();
+  for (const { delay, fade } of s.through) {
+    delay.disconnect();
+    fade.disconnect();
+  }
 }
 
 function createParamInputs(ctx: AudioContext, def: ModuleDefinition, instance: ModuleInstance, params: ParamValues) {
