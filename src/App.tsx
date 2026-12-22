@@ -1,4 +1,5 @@
 import { Tldraw, type Editor, type TLComponents } from 'tldraw';
+import { dropLostFocus } from './canvas/audioFocus';
 import { canvasProps } from './canvas/canvasProps';
 import { addPatch, PATCHES } from './canvas/patches';
 import { setUpCanvas } from './canvas/setUpCanvas';
@@ -16,8 +17,10 @@ function onMount(editor: Editor) {
     editor.clearHistory();
   }
   const stopSync = syncEngine(editor);
+  const stopFocus = dropLostFocus(editor);
   if (import.meta.env.DEV) Object.assign(window, { editor });
   return () => {
+    stopFocus();
     stopSync();
     cleanUp();
   };
