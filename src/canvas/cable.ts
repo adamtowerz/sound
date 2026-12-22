@@ -12,6 +12,8 @@ export interface Point {
 export interface Anchor extends Point {
   dx: number;
   dy: number;
+  /** Held by a clip, which keeps the cable to that direction well past its edges. */
+  held?: boolean;
 }
 
 /** Cubic bezier: start, two control points, end. */
@@ -30,14 +32,23 @@ function portToPort(a: Point, b: Point): Segment {
   return [a, { x: a.x + reach, y: a.y }, { x: b.x - reach, y: b.y }, b];
 }
 
+/**
+ * How far a clip carries a cable's direction, at least. Any shorter and a cable
+ * coming from the side bends at the clip's edge, and seems to run across it.
+ * How soon a curve bends goes by distance / reach², hence the square root:
+ * enough to straighten far cables without giving them huge loops.
+ */
+const hold = (distance: number) => 6 * Math.sqrt(distance);
+
 function between(a: Anchor, b: Anchor): Segment {
   const vx = b.x - a.x;
   const vy = b.y - a.y;
   /** How far to follow an anchor's direction before bending; doubling back needs a loop, but a small one. */
-  const least = Math.min(14, Math.hypot(vx, vy) / 2);
+  const distance = Math.hypot(vx, vy);
   const reach = (d: Anchor) => {
+    const least = Math.min(d.held ? hold(distance) : 14, distance / 2);
     const along = vx * d.dx + vy * d.dy;
-    return along > 0 ? Math.max(least, along * 0.5) : Math.min(80, -along * 0.5 + 24);
+    return Math.max(least, along > 0 ? along * 0.5 : Math.min(80, -along * 0.5 + 24));
   };
   const ra = reach(a);
   const rb = reach(b);
@@ -45,7 +56,8 @@ function between(a: Anchor, b: Anchor): Segment {
 }
 
 export function cableSegments(anchors: Anchor[]): Segment[] {
-  if (anchors.length === 2) return [portToPort(anchors[0], anchors[1])];
+  // Only from port to port: a single leg to or from a clip has to follow the clip.
+  if (anchors.length === 2 && !anchors.some((a) => a.held)) return [portToPort(anchors[0], anchors[1])];
   return anchors.slice(1).map((b, i) => between(anchors[i], b));
 }
 
@@ -104,12 +116,29 @@ export function slotOrder(members: Member[], clip: Point, axis: ClipAxis): strin
   return down === right ? ids.reverse() : ids;
 }
 
-/** The anchor for slot `index` of `count`, heading from `previous` towards `next`. */
-export function slotAnchor(clip: Point, axis: ClipAxis, index: number, count: number, previous: Point, next: Point): Anchor {
+/** A cable's way past a clip: the points it joins either side of it. */
+export interface Pass {
+  previous: Point;
+  next: Point;
+}
+
+/** The way a clip's cables run through it as a whole: 1 is right or down, -1 left or up. */
+export function clipFlow(passes: Pass[], axis: ClipAxis): 1 | -1 {
+  const k = axis === 'horizontal' ? 'x' : 'y';
+  return passes.reduce((sum, { previous, next }) => sum + next[k] - previous[k], 0) >= 0 ? 1 : -1;
+}
+
+/**
+ * The anchor for slot `index` of `count`. Cables go the clip's way (`flow`),
+ * so they all enter at one side and leave at the other. Only one that mostly
+ * runs back the other way, like feedback, goes through in reverse.
+ */
+export function slotAnchor(clip: Point, axis: ClipAxis, index: number, count: number, { previous, next }: Pass, flow: 1 | -1): Anchor {
   const offset = (index - (count - 1) / 2) * CLIP_PITCH;
-  return axis === 'horizontal'
-    ? { x: clip.x, y: clip.y + offset, dx: next.x >= previous.x ? 1 : -1, dy: 0 }
-    : { x: clip.x + offset, y: clip.y, dx: 0, dy: next.y >= previous.y ? 1 : -1 };
+  const [x, y] = [next.x - previous.x, next.y - previous.y];
+  const [along, across] = axis === 'horizontal' ? [x, y] : [y, x];
+  const way = along * flow < 0 && Math.abs(along) > Math.abs(across) ? -flow : flow;
+  return axis === 'horizontal' ? { x: clip.x, y: clip.y + offset, dx: way, dy: 0, held: true } : { x: clip.x + offset, y: clip.y, dx: 0, dy: way, held: true };
 }
 
 /** Space between cables in a ribbon: snug, but still separate lines. */

@@ -3,7 +3,7 @@
  * bound to each clip it runs through; the audio engine never sees them.
  */
 import { BindingUtil, createComputedCache, createShapeId, EditorAtom, T, type Editor, type TLBinding, type TLShape, type TLShapeId, type VecLike } from 'tldraw';
-import { cablePath, cableSegments, nearestOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Point, type Segment } from './cable';
+import { cablePath, cableSegments, clipFlow, nearestOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Pass, type Point, type Segment } from './cable';
 import type { ClipShape } from './ClipShapeUtil';
 import { getBindingPagePoint, getWireBindings } from './WireBindingUtil';
 import type { WireShape } from './WireShapeUtil';
@@ -81,6 +81,16 @@ function getWirePoints(editor: Editor, wireId: TLShapeId): Point[] {
   return [ends.source, ...getWireClips(editor, wireId).flatMap((b) => editor.getShape(b.toId) ?? []), ends.destination];
 }
 
+const clipFlows = createComputedCache('clip flow', (editor: Editor, shape: TLShape) => {
+  if (!isClip(shape)) return 1;
+  const passes = getClipWires(editor, shape.id).flatMap((id): Pass[] => {
+    const points = getWirePoints(editor, id);
+    const at = getWireClips(editor, id).findIndex((b) => b.toId === shape.id) + 1;
+    return at && points[at + 1] ? [{ previous: points[at - 1], next: points[at + 1] }] : [];
+  });
+  return clipFlow(passes, shape.props.axis);
+});
+
 /** The same, as anchors: with the wire's own slot in each clip, and the way it's heading there. */
 function getWireStops(editor: Editor, wireId: TLShapeId): Anchor[] {
   const points = getWirePoints(editor, wireId);
@@ -92,7 +102,7 @@ function getWireStops(editor: Editor, wireId: TLShapeId): Anchor[] {
     const route = getWireRoute(editor, wireId);
     const from = getRibbon(editor, wireId, i).map((id) => (id === wireId ? points[i - 1] : getWirePoints(editor, id)[getWireRoute(editor, id).indexOf(route[i]) - 1]));
     const previous = { x: from.reduce((s, p) => s + p.x, 0) / from.length, y: from.reduce((s, p) => s + p.y, 0) / from.length };
-    return slotAnchor(clip, clip.props.axis, slots.indexOf(wireId), slots.length, previous, points[i + 1]);
+    return slotAnchor(clip, clip.props.axis, slots.indexOf(wireId), slots.length, { previous, next: points[i + 1] }, clipFlows.get(editor, clip.id) ?? 1);
   });
 }
 
