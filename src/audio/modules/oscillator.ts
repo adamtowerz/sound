@@ -26,17 +26,17 @@ export const oscillator: ModuleDefinition = {
   type: 'oscillator',
   label: 'Oscillator',
   category: 'source',
-  description: 'Periodic waveform. Follows notes arriving on its pitch input, chords included (up to 6 notes).',
+  description: 'Periodic waveform. Follows notes arriving on its pitch input, chords included (up to 6 notes). PITCH MOD: how far a cable there moves the pitch, in Hz (an envelope for a drop, an LFO for vibrato, another oscillator for FM).',
   inputs: [
     { id: 'pitch', label: 'Pitch', kind: 'note', param: 'frequency' },
-    { id: 'fm', label: 'FM', kind: 'audio', modulation: true, param: 'fmAmount' },
+    { id: 'fm', label: 'Pitch mod', kind: 'audio', modulation: true, param: 'fmAmount' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
   params: [
     { id: 'waveform', label: 'Wave', type: 'enum', options: WAVEFORMS, default: 'sawtooth' },
     { id: 'frequency', label: 'Freq', type: 'number', min: 20, max: 20000, default: 220, scale: 'log', unit: 'Hz' },
     { id: 'detune', label: 'Detune', type: 'number', min: -1200, max: 1200, default: 0, unit: 'ct' },
-    { id: 'fmAmount', label: 'FM amt', type: 'number', min: 0, max: 2000, default: 0, unit: 'Hz' },
+    { id: 'fmAmount', label: 'Pitch mod', type: 'number', min: 0, max: 2000, default: 100, unit: 'Hz' },
     { id: 'level', label: 'Level', type: 'number', min: 0, max: 1, default: 0.5 },
   ],
   create({ ctx }, p) {
