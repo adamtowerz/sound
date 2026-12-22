@@ -10,12 +10,14 @@ import {
 } from 'tldraw';
 import { formatPattern, STEPS } from '../audio/pattern';
 import type { ParamValues } from '../audio/types';
+import { audioFocus } from './audioFocus';
 import { renameClip, selectClipCables, selectedClips, selectedWires } from './clipActions';
 import { getWireClips } from './clips';
 import { macroCandidates } from './makeMacro';
 import { describeModule, setModuleParams } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
 import { openMacro } from './openMacros';
+import { nodeIdOf } from './scope';
 
 interface ModuleAction {
   id: string;
@@ -94,6 +96,8 @@ function CableMenuGroup() {
 function ModuleMenuGroup({ module }: { module: ModuleShape }) {
   const editor = useEditor();
   const { def } = describeModule(module);
+  const nodeId = nodeIdOf(editor, module.id);
+  const focused = useValue('has audio focus', () => audioFocus.get() === nodeId, [nodeId]);
   if (!def) return null;
 
   const apply = (action: ModuleAction) => {
@@ -110,6 +114,7 @@ function ModuleMenuGroup({ module }: { module: ModuleShape }) {
   return (
     <TldrawUiMenuGroup id="module">
       {module.props.macro && <TldrawUiMenuItem id="open-macro" label="Open macro" onSelect={() => openMacro(editor, module.id)} />}
+      <TldrawUiMenuItem id="audio-focus" label={focused ? 'Unfocus audio' : 'Focus audio'} onSelect={() => void audioFocus.set(focused ? null : nodeId)} />
       {[...(ACTIONS[def.type] ?? []), resetKnobs].map((action) => (
         <TldrawUiMenuItem key={action.id} id={action.id} label={action.label} onSelect={() => apply(action)} />
       ))}

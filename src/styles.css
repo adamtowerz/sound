@@ -1,7 +1,7 @@
 /*
  * Design language v0.1, "Telemetry, tuned": grey until it matters. Colour is
- * reserved for attention: one selection accent and one warning amber (plus red
- * for clipping). Signal type is told by plug shape and stroke, not colour.
+ * reserved for attention: one selection accent, purple for audio focus, and one
+ * warning amber (plus red for clipping). Signal type is told by plug shape and stroke, not colour.
  * Canvas-drawn UI uses the same tokens from src/ui/signal.ts (COLORS).
  */
 @import '@fontsource/barlow-condensed/500.css';
@@ -23,6 +23,7 @@
   --text: #a7b0ba;
   --bright: #e6eaee;
   --selection: #4aa8ff;
+  --focus: #a970ff;
   --warning: #ffb020;
   --alarm: #ff4d4f;
   --label-font: 'Barlow Condensed', ui-sans-serif, system-ui, sans-serif;
@@ -191,6 +192,19 @@ body,
 
 .module.warn {
   box-shadow: inset 0 0 0 1px var(--warning), 0 6px 18px rgb(0 0 0 / 0.35);
+}
+
+/* Audio focus, over everything but the ports. Its thickness is set in ModuleShapeUtil. */
+.focus-ring {
+  position: absolute;
+  inset: 0;
+  border: 0 solid var(--focus);
+  pointer-events: none;
+}
+
+/* On a macro's outer edge when the focused module is inside. */
+.focus-ring.around {
+  inset: -3px;
 }
 
 .module > header {
@@ -684,6 +698,11 @@ body,
 .audio-toggle.on {
   color: var(--bright);
   border-color: #4a535e;
+}
+
+.audio-toggle.focused {
+  color: var(--bright);
+  border-color: var(--focus);
 }
 
 /* Sequencer. Heights must match the SEQUENCER_* constants in src/canvas/layout.ts. */

@@ -1,6 +1,7 @@
 import { computed, react, type Editor } from 'tldraw';
 import { engine } from '../audio/engine';
 import { watchView } from '../ui/frames';
+import { audioFocus } from './audioFocus';
 import { tidyClips } from './clips';
 import { keepWiresAtBottom } from './keepWiresAtBottom';
 import { PointingPort } from './PointingPort';
@@ -36,9 +37,12 @@ export function setUpCanvas(editor: Editor, prefix = ''): () => void {
     () => canvases.update((all) => all.filter((e) => e !== editor)),
     keepWiresAtBottom(editor),
     tidyClips(editor),
-    // Preview (solo) when exactly one module is selected, on the canvas in use.
+    // Preview (solo) the module with audio focus; without one, the module that's
+    // selected, when it's the only one, on the canvas in use.
     react('sync preview', () => {
       if (canvases.get().at(-1) !== editor) return;
+      const focus = audioFocus.get();
+      if (focus) return engine.setPreview(focus);
       const only = editor.getOnlySelectedShape();
       engine.setPreview(only && editor.isShapeOfType(only, 'module') ? nodeIdOf(editor, only.id) : null);
     }),

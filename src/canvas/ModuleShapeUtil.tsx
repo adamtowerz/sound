@@ -24,6 +24,7 @@ import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, formatDb, latest, levels, meterUnit } from '../ui/signal';
 import { useEngineStatus, useIsPreviewing } from '../ui/useEngine';
 import { DELAY_FEEDBACK_WARNING, Viz } from '../ui/Viz';
+import { audioFocus, holdsAudioFocus } from './audioFocus';
 import { useModuleConnections, type InputConnection } from './connections';
 import { HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type RowLayout } from './layout';
 import { MacroBand, SocketBand } from './MacroBand';
@@ -103,6 +104,8 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
 
   getIndicatorPath(shape: ModuleShape) {
     const path = new Path2D();
+    // tldraw would draw its blue outline over the purple edge.
+    if (audioFocus.get() === nodeIdOf(this.editor, shape.id)) return path;
     const { width, height } = describeModule(shape).layout;
     path.rect(0, 0, width, height);
     return path;
@@ -115,6 +118,9 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   const nodeId = nodeIdOf(editor, shape.id);
   const selected = useValue('only selected', () => editor.getOnlySelectedShapeId() === shape.id, [editor, shape.id]);
   const previewing = useIsPreviewing(nodeId);
+  const focus = useValue('audio focus', () => (audioFocus.get() === nodeId ? 'focused' : holdsAudioFocus(nodeId) ? 'holds-focus' : ''), [nodeId]);
+  // With no blue outline to show it, a focused module in a selection of several needs to know too.
+  const focusedSelected = useValue('focused selected', () => audioFocus.get() === nodeId && editor.getSelectedShapeIds().includes(shape.id), [editor, nodeId, shape.id]);
   const connections = useModuleConnections(editor, shape.id);
   useEngineStatus(); // re-render once the engine (and its analysers) exist
 
@@ -159,7 +165,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
       className={`module ${band.kind === 'macro' ? 'macro' : ''} ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <ModuleHeader def={def} nodeId={nodeId} params={params} liveValue={live} previewing={previewing} warn={warn} parts={shape.props.macro && moduleCount(shape.props.macro)} />
+      <ModuleHeader def={def} nodeId={nodeId} params={params} liveValue={live} badge={focus === 'focused' ? 'Focus' : previewing ? 'Solo' : undefined} warn={warn} parts={shape.props.macro && moduleCount(shape.props.macro)} />
       {band.x > 0 && (
         <div className="knob-column interactive" {...controlProps}>
           {layout.rows.map((row) => (
@@ -214,6 +220,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
           <Viz kind={band.kind} nodeId={nodeId} moduleType={def.type} params={params} liveValue={live} width={band.width} height={band.height} />
         )}
       </div>
+      {focus && <FocusRing holds={focus === 'holds-focus'} selected={focusedSelected} />}
       {def.inputs.filter((p) => !p.outside).map((port) => {
         const conns = connections.inputs[port.id] ?? [];
         return (
@@ -239,6 +246,16 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
       ))}
     </HTMLContainer>
   );
+}
+
+/**
+ * The purple edge of the module with audio focus, or around a macro that holds
+ * it. As thick on screen at any zoom, like tldraw's selection outline.
+ */
+function FocusRing({ holds, selected }: { holds: boolean; selected: boolean }) {
+  const editor = useEditor();
+  const zoom = useValue('zoom', () => editor.getZoomLevel(), [editor]);
+  return <div className={`focus-ring ${holds ? 'around' : ''}`} style={{ borderWidth: (selected ? 2.5 : 1.5) / zoom }} />;
 }
 
 /** The combined value of the signals on some cables right now. */
@@ -281,7 +298,7 @@ function isWarning(def: ModuleDefinition, params: ParamValues) {
 }
 
 /** Status light, name, and one live readout. */
-function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, parts }: { def: ModuleDefinition; nodeId: string; params: ParamValues; liveValue(id: string): number; previewing: boolean; warn: boolean; parts?: number }) {
+function ModuleHeader({ def, nodeId, params, liveValue, badge, warn, parts }: { def: ModuleDefinition; nodeId: string; params: ParamValues; liveValue(id: string): number; badge?: string; warn: boolean; parts?: number }) {
   const led = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const paramsRef = useRef(params);
@@ -310,7 +327,7 @@ function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, parts 
     <header title={def.description}>
       <span className="led" ref={led} />
       <span className="title">{def.label}</span>
-      {previewing && <span className="badge">Solo</span>}
+      {badge && <span className="badge">{badge}</span>}
       <span className="readout" ref={text} />
     </header>
   );
