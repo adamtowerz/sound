@@ -211,14 +211,6 @@ export class AudioEngine {
     this.modules.get(nodeId)?.instance.command?.(name);
   }
 
-  /** Fills `magnitude` with a module's response at `frequencies`. False if it has none. */
-  getResponse(nodeId: string, frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): boolean {
-    const instance = this.modules.get(nodeId)?.instance;
-    if (!instance?.getResponse) return false;
-    instance.getResponse(frequencies, magnitude);
-    return true;
-  }
-
   getStatus(nodeId: string): ModuleStatus | undefined {
     return this.modules.get(nodeId)?.instance.getStatus?.();
   }

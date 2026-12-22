@@ -112,8 +112,6 @@ export interface ModuleInstance {
    * at control rate through setParam instead.
    */
   audioParams?: Record<string, AudioParam>;
-  /** Magnitude response at the given frequencies, for modules that filter. */
-  getResponse?(frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): void;
   dispose(): void;
 }
 

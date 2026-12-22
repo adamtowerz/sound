@@ -144,6 +144,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   };
 
   const warn = isWarning(def, params);
+  const live = (id: string) => liveValue(def, params, connections.inputs, id);
   const { band } = layout;
 
   return (
@@ -151,7 +152,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
       className={`module ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <ModuleHeader def={def} nodeId={shape.id} params={params} previewing={previewing} warn={warn} />
+      <ModuleHeader def={def} nodeId={shape.id} params={params} liveValue={live} previewing={previewing} warn={warn} />
       <div className="knob-column interactive" {...controlProps}>
         {layout.rows.map((row) => (
           <div className="row" key={row.id} style={{ top: row.y - KNOB_Y - HEADER_HEIGHT, height: ROW_HEIGHT }}>
@@ -159,6 +160,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
               row={row}
               nodeId={shape.id}
               params={params}
+              liveValue={live}
               connection={row.port ? connections.inputs[row.port.id]?.[0] : undefined}
               warn={warn && row.param?.id === 'feedback'}
               setParam={setParam}
@@ -194,7 +196,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
             <ClockView nodeId={shape.id} />
           </div>
         ) : (
-          <Viz kind={band.kind} nodeId={shape.id} moduleType={def.type} params={params} width={band.width} height={band.height} />
+          <Viz kind={band.kind} nodeId={shape.id} moduleType={def.type} params={params} liveValue={live} width={band.width} height={band.height} />
         )}
       </div>
       {def.inputs.map((port) => {
@@ -224,17 +226,37 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   );
 }
 
+/** A number parameter's value right now: where it's set, plus what every cable into it adds. */
+function liveValue(def: ModuleDefinition, params: ParamValues, inputs: Record<string, InputConnection[]>, id: string): number {
+  const param = def.params.find((p) => p.id === id);
+  if (param?.type !== 'number') return 0;
+  const base = num(params[id] ?? param.default);
+  const port = def.inputs.find((p) => p.param === id && p.modulation);
+  const cables = port ? inputs[port.id] : undefined;
+  if (!port?.depthParam || !cables) return base;
+  const depth = def.params.find((p) => p.id === port.depthParam);
+  const signal = cables.reduce((sum, c) => {
+    const a = engine.getAnalyser(c.sourceId);
+    return sum + (a ? latest(a) : 0);
+  }, 0);
+  const amount = num(params[port.depthParam] ?? (depth?.type === 'number' ? depth.default : 0));
+  return Math.min(param.max, Math.max(param.min, base + depthSpan(port, param, amount) * signal));
+}
+
 /** Values that make a module ring, clip or run away get flagged in amber. */
 function isWarning(def: ModuleDefinition, params: ParamValues) {
   return def.type === 'delay' && num(params.feedback) >= DELAY_FEEDBACK_WARNING;
 }
 
 /** Status light, name, and one live readout. */
-function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; previewing: boolean; warn: boolean }) {
+function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; liveValue(id: string): number; previewing: boolean; warn: boolean }) {
   const led = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
+
+  const liveRef = useRef(liveValue);
+  liveRef.current = liveValue;
 
   const light = useRef('');
 
@@ -247,7 +269,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
     if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
     const color = warn ? COLORS.warning : activityColor('#3A424C', COLORS.bright, activity * 1.4);
     if (led.current && color !== light.current) led.current.style.background = light.current = color;
-    const value = readout(def, paramsRef.current, nodeId, analyser);
+    const value = readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
   });
 
@@ -261,7 +283,7 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
   );
 }
 
-function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analyser: AnalyserNode | null): string {
+function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) => number, nodeId: TLShapeId, analyser: AnalyserNode | null): string {
   const spec = (id: string) => def.params.find((s) => s.id === id);
   const fmt = (id: string, value = p[id]) => {
     const s = spec(id);
@@ -275,7 +297,7 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'noise': return fmt('color');
     case 'lfo': return fmt('rate');
     case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
-    case 'filter': return `fc ${fmt('cutoff')}`;
+    case 'filter': return `fc ${fmt('cutoff', liveValue('cutoff'))}`;
     case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
     case 'reverb': return `Decay ${num(p.decay).toFixed(1)} s`;
     case 'delay': return `Feedback ${num(p.feedback).toFixed(2)}`;
@@ -322,6 +344,7 @@ function RowControl({
   row,
   nodeId,
   params,
+  liveValue,
   connection,
   warn,
   setParam,
@@ -329,13 +352,14 @@ function RowControl({
   row: RowLayout;
   nodeId: TLShapeId;
   params: ParamValues;
+  liveValue(id: string): number;
   connection?: InputConnection;
   warn: boolean;
   setParam(id: string, value: ParamValue): void;
 }) {
   const { port, param, depth } = row;
-  const paramsRef = useRef(params);
-  paramsRef.current = params;
+  const liveRef = useRef(liveValue);
+  liveRef.current = liveValue;
   const label = param && port?.param ? param.label : row.label;
 
   if (port && port.kind !== 'audio' && !param)
@@ -352,12 +376,7 @@ function RowControl({
         return param.type === 'enum' ? { text: param.options[v] ?? '' } : { value: v };
       };
     } else if (port.modulation && param?.type === 'number' && depth) {
-      live = () => {
-        const a = engine.getAnalyser(source);
-        const p = paramsRef.current;
-        const v = num(p[param.id]) + depthSpan(port, param, num(p[depth.id])) * (a ? latest(a) : 0);
-        return { value: Math.min(param.max, Math.max(param.min, v)) };
-      };
+      live = () => ({ value: liveRef.current(param.id) });
     } else if (port.modulation) {
       live = () => {
         const a = engine.getAnalyser(source);
