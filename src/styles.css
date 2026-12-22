@@ -159,11 +159,23 @@ body,
   border-color: #4a535e;
 }
 
+/* Clicked, not dragged. */
+.palette-item.patch {
+  cursor: pointer;
+}
+
 /*
  * Modules: one box. Header across the full width; below it the knob column
  * (left) and the full-bleed data band. Sizes must match src/canvas/layout.ts.
  */
 .module {
+  /*
+   * tldraw publishes the zoom in these inherited variables. Nothing in a module
+   * uses them, and pinning both stops every zoom step restyling all of a
+   * module's contents (thousands of elements in a big patch).
+   */
+  --tl-zoom: 1;
+  --tl-scale: 1;
   --header: 26px;
   --knob-column: 54px;
   position: relative;
@@ -253,13 +265,77 @@ body,
   user-select: none;
 }
 
-.knob canvas {
-  display: block;
+.knob-dial,
+.knob-meter {
   margin-bottom: -4px;
 }
 
 .knob-dial {
   cursor: ns-resize;
+}
+
+.knob svg {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+}
+
+.knob-track {
+  stroke: var(--line);
+  stroke-width: 2.5;
+}
+
+.knob-ring {
+  stroke: var(--text);
+  stroke-width: 1.4;
+}
+
+.knob-options {
+  stroke: var(--dim);
+  stroke-width: 1;
+}
+
+.knob-value-arc {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+
+/* The knob's own setting steps back when a cable is moving it. */
+.knob-value-arc.modulated {
+  stroke: var(--dim);
+}
+
+.knob.warn .knob-value-arc {
+  stroke: var(--warning);
+}
+
+.knob-change {
+  stroke: var(--bright);
+  stroke-width: 2.5;
+}
+
+.knob-dot {
+  fill: var(--bright);
+}
+
+.knob-cap {
+  fill: var(--face);
+}
+
+.knob-pointer {
+  stroke: var(--bright);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.knob.selected .knob-ring,
+.knob.selected .knob-change {
+  stroke: var(--selection);
+}
+
+.knob.selected .knob-dot {
+  fill: var(--selection);
 }
 
 .knob-label {

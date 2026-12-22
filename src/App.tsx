@@ -1,13 +1,14 @@
-import { Tldraw, type Editor, type TLComponents } from 'tldraw';
+import { computed, Tldraw, type Editor, type TLComponents } from 'tldraw';
 import { ContextMenu } from './canvas/ContextMenu';
-import { createDemoPatch } from './canvas/demoPatch';
 import { keepWiresAtBottom } from './canvas/keepWiresAtBottom';
 import { ModuleShapeUtil } from './canvas/ModuleShapeUtil';
+import { addPatch, PATCHES } from './canvas/patches';
 import { PointingPort } from './canvas/PointingPort';
 import { blockExternalContent, overrides } from './canvas/restrictTldraw';
 import { syncEngine } from './canvas/syncEngine';
 import { WireBindingUtil } from './canvas/WireBindingUtil';
 import { WireShapeUtil } from './canvas/WireShapeUtil';
+import { watchView } from './ui/frames';
 import { AudioToggle, StartOverlay } from './ui/AudioStatus';
 import { Palette } from './ui/Palette';
 
@@ -33,16 +34,19 @@ function onMount(editor: Editor) {
     editor.getStateDescendant('select')!.addChild(PointingPort);
   }
 
+  const modulesInView = computed('modules in view', () => {
+    const culled = editor.getCulledShapes();
+    return editor.getCurrentPageShapes().filter((s) => s.type === 'module' && !culled.has(s.id)).length;
+  });
+  watchView({
+    culled: () => editor.getCulledShapes(),
+    modules: () => modulesInView.get(),
+    zoom: () => editor.getZoomLevel(),
+    moving: () => editor.getCameraState() === 'moving',
+  });
+
   if (!editor.getCurrentPageShapes().some((s) => s.type === 'module')) {
-    createDemoPatch(editor);
-    // Wait a frame for the viewport to be measured, and leave room for the palette.
-    requestAnimationFrame(() => {
-      const bounds = editor.getCurrentPageBounds()?.clone();
-      if (!bounds) return;
-      bounds.x -= 200;
-      bounds.w += 200;
-      editor.zoomToBounds(bounds, { targetZoom: 1 });
-    });
+    addPatch(editor, PATCHES[0]);
     editor.clearHistory();
   }
 

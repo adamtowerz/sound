@@ -81,6 +81,14 @@ passed to `<Tldraw licenseKey=…>`.
   over the last few seconds against the threshold, with the part being turned
   down highlighted; below, the curve with the signal's live position, and the
   settings in words. Makeup gain: an Amp after it.
+- **Add space** with the Reverb: SIZE is how big the room is (tiny rings like a
+  pipe), DECAY how long the tail takes to fade by 60 dB, DAMP the frequency
+  above which it fades sooner. Its output is stereo. Its band shows how a click
+  would fade, lows and highs separately.
+- **Start from a patch** in the palette: *First song* (what a new document
+  opens with) or *Supersaw song* (saw chords pumping around a kick, bass, lead,
+  hat, reverb). It's added below whatever's on the canvas; press Play on its
+  Clock.
 - **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
   a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
   notes), with the same restart/resume choice. Resets always pass.
@@ -112,6 +120,7 @@ src/
     WireShapeUtil   A `wire` shape: bezier between two ports, draggable ends
     WireBindingUtil Binds each wire end to a port on a module
     PointingPort    Select-tool state for dragging a new wire out of a port
+    patches.ts      Ready-made patches, and adding one to the canvas
     layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
     connections.ts  What's plugged into a module, for its sockets, knobs and jacks
     syncEngine.ts   Feeds the document and selection into the engine
@@ -155,6 +164,15 @@ filter mode, octave) aren't patchable.
 the selection (blue) and for problems (amber warnings, red clipping). Signal
 type is shown by plug shape and wire stroke, never by colour.
 
+**A frame costs what's on screen.** Everything that animates goes through one
+loop (`ui/frames.ts`, `useFrame`), which skips shapes tldraw has culled and,
+with many modules in view, lets them take turns so the canvas keeps moving at
+full speed. Each signal is read once per frame however many displays follow it
+(`ui/signal.ts`). Moving parts are written straight to the page, not through
+React state, and only when they'd look different. Knobs are SVG without
+`opacity` or `transform` on their parts, and only data bands are canvases:
+both are about the number of layers the browser has to sort.
+
 **Modules are data-driven.** A `ModuleDefinition` declares its ports and
 parameters and has a `create()` returning a `ModuleInstance` (its input/output
 AudioNodes, `setParam`, optional `onEvent`, `dispose`). The canvas renders any
@@ -197,9 +215,9 @@ before the speakers. Every module also shows a live scope of its output.
   sub-patch (an "instrument") be instantiated once per voice, with a voice
   allocator distributing notes, so a user-built synth can be reused by
   sequencers as a single node.
-- **Audio-thread DSP.** The Compressor's DSP (`audio/dsp/compressor.ts`) is a
-  plain class run by an AudioWorklet (`worklets/compressor.worklet.ts`), so it
-  is unit tested without Web Audio; that's the pattern for new processors.
+- **Audio-thread DSP.** The Compressor's and Reverb's DSP (`audio/dsp/`) are
+  plain classes run by AudioWorklets (`audio/worklets/`), so they
+  are unit tested without Web Audio; that's the pattern for new processors.
 - **WASM DSP.** Heavy processing belongs in AudioWorklet processors (see
   `worklets/noise.worklet.ts`). Compile the WASM module on the main thread, post
   it to the processor through its `port`, and instantiate it there. The dev

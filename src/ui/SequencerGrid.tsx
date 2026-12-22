@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
 import { formatNotes, maxLength, parseNotes, PITCHES, removeNote, setNote, STEPS, type NotePattern } from '../audio/pattern';
+import { useFrame } from './frames';
 import { useEngineStatus } from './useEngine';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -30,7 +31,6 @@ type Drag =
 export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props) {
   const pattern = parseNotes(text);
   const status = useEngineStatus();
-  const { playing, step: playhead } = usePlayhead(nodeId);
   const grid = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [sizing, setSizing] = useState(false);
@@ -51,7 +51,7 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
     const next = setNote(parseNotes(latest.current.text), step, { pitch, length: 1 });
     write(next);
     // Audition what you're writing while stopped: everything that starts on that step.
-    if (playing || status !== 'running') return;
+    if (engine.getStatus(nodeId)?.playing || status !== 'running') return;
     const now = engine.now();
     const notes = next[step].map((n) => 12 * (octave + 1) + n.pitch);
     for (const note of notes) engine.emit(nodeId, 'notes', { type: 'noteOn', note, velocity: 1, time: now });
@@ -101,7 +101,30 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
   };
 
   const rows = Array.from({ length: PITCHES }, (_, i) => PITCHES - 1 - i);
-  const head = playing ? playhead : undefined;
+
+  // The playhead moves several times a second, so it's marked on the cells and
+  // notes directly instead of rendering the whole grid again for each step.
+  const head = useRef<number | undefined>(undefined);
+  const markPlayhead = () => {
+    const el = grid.current;
+    if (!el) return;
+    for (const marked of el.querySelectorAll('.playhead')) marked.classList.remove('playhead');
+    const step = head.current;
+    if (step === undefined) return;
+    for (const cell of el.querySelectorAll(`.sequencer-cell[data-step="${step}"]`)) cell.classList.add('playhead');
+    for (const bar of el.querySelectorAll<HTMLElement>('.sequencer-bar')) {
+      if ((step - Number(bar.dataset.step) + STEPS) % STEPS < Number(bar.dataset.length)) bar.classList.add('playhead');
+    }
+  };
+  useFrame(nodeId, () => {
+    const s = engine.getStatus(nodeId);
+    const step = s?.playing ? s.step : undefined;
+    if (step === head.current) return;
+    head.current = step;
+    markPlayhead();
+  });
+  // Rendering (an edited pattern) replaces notes, so mark them again.
+  useLayoutEffect(markPlayhead);
 
   return (
     <div className={`sequencer ${sizing ? 'sizing' : ''}`}>
@@ -112,7 +135,8 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
             {pattern.map((_, step) => (
               <div
                 key={step}
-                className={['sequencer-cell', step === head && 'playhead', step % 4 === 0 && 'beat'].filter(Boolean).join(' ')}
+                className={step % 4 === 0 ? 'sequencer-cell beat' : 'sequencer-cell'}
+                data-step={step}
                 style={{ gridColumn: step + 2 }}
                 title={`${NOTE_NAMES[pitch % 12]}${octave + Math.floor(pitch / 12)}, step ${step + 1}`}
                 onPointerDown={(e) => {
@@ -128,7 +152,6 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
               notes
                 .filter((n) => n.pitch === pitch)
                 .flatMap(({ length }) => {
-                  const lit = head !== undefined && (head - step + STEPS) % STEPS < length;
                   // A note running past the last step is drawn in two parts, the second from step 1.
                   const first = Math.min(length, STEPS - step);
                   const parts = [{ from: step, span: first }];
@@ -136,7 +159,9 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
                   return parts.map(({ from, span }, i) => (
                     <div
                       key={`${step}-${i}`}
-                      className={['sequencer-bar', lit && 'playhead', from % 4 === 0 && 'beat', i > 0 && 'wrapped'].filter(Boolean).join(' ')}
+                      className={['sequencer-bar', from % 4 === 0 && 'beat', i > 0 && 'wrapped'].filter(Boolean).join(' ')}
+                      data-step={step}
+                      data-length={length}
                       style={{ gridColumn: `${from + 2} / span ${span}` }}
                       title={`${NOTE_NAMES[pitch % 12]}${octave + Math.floor(pitch / 12)}, step ${step + 1}, ${length} ${length === 1 ? 'step' : 'steps'}. Drag the right edge to change its length`}
                       onPointerDown={(e) => {
@@ -170,16 +195,14 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
 /** Polls the engine each frame for whether a stepper is running, which step is sounding, and (for an Arranger) which lanes, as a bit mask. */
 export function usePlayhead(nodeId: string) {
   const [state, setState] = useState<{ playing: boolean; step?: number; lanes?: number }>({ playing: false });
-  useEffect(() => {
-    let frame = 0;
-    const poll = () => {
-      const s = engine.getStatus(nodeId);
-      const next = { playing: !!s?.playing, step: s?.step, lanes: s?.values?.lanes };
-      setState((prev) => (prev.playing === next.playing && prev.step === next.step && prev.lanes === next.lanes ? prev : next));
-      frame = requestAnimationFrame(poll);
-    };
-    poll();
-    return () => cancelAnimationFrame(frame);
-  }, [nodeId]);
+  const shown = useRef(state);
+  useFrame(nodeId, () => {
+    const s = engine.getStatus(nodeId);
+    const next = { playing: !!s?.playing, step: s?.step, lanes: s?.values?.lanes };
+    const prev = shown.current;
+    if (prev.playing === next.playing && prev.step === next.step && prev.lanes === next.lanes) return;
+    shown.current = next;
+    setState(next);
+  });
   return state;
 }

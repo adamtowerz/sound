@@ -22,8 +22,9 @@ import { Knob, formatParam, type LiveState } from '../ui/Knob';
 import { ArrangerGrid } from '../ui/ArrangerGrid';
 import { ClockView } from '../ui/ClockView';
 import { SequencerGrid } from '../ui/SequencerGrid';
-import { COLORS, formatDb, latest, levels, meterUnit, mix, useFrame } from '../ui/signal';
-import { useEngineStatus, usePreviewing } from '../ui/useEngine';
+import { useFrame } from '../ui/frames';
+import { activityColor, COLORS, formatDb, latest, levels, meterUnit } from '../ui/signal';
+import { useEngineStatus, useIsPreviewing } from '../ui/useEngine';
 import { DELAY_FEEDBACK_WARNING, Viz } from '../ui/Viz';
 import { useModuleConnections, type InputConnection } from './connections';
 import { getModuleLayout, HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type RowLayout } from './layout';
@@ -104,7 +105,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
   const def = getModule(shape.props.moduleType);
   const layout = getModuleLayout(shape.props.moduleType);
   const selected = useValue('only selected', () => editor.getOnlySelectedShapeId() === shape.id, [editor, shape.id]);
-  const previewing = usePreviewing() === shape.id;
+  const previewing = useIsPreviewing(shape.id);
   const connections = useModuleConnections(editor, shape.id);
   useEngineStatus(); // re-render once the engine (and its analysers) exist
 
@@ -235,13 +236,17 @@ function ModuleHeader({ def, nodeId, params, previewing, warn }: { def: ModuleDe
   const paramsRef = useRef(params);
   paramsRef.current = params;
 
-  useFrame(() => {
+  const light = useRef('');
+
+  useFrame(nodeId, (_, settle) => {
+    if (!settle) return;
     const analyser = engine.getAnalyser(nodeId);
     const status = engine.getStatus(nodeId);
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
     if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
     if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
-    if (led.current) led.current.style.background = warn ? COLORS.warning : mix('#3A424C', COLORS.bright, activity * 1.4);
+    const color = warn ? COLORS.warning : activityColor('#3A424C', COLORS.bright, activity * 1.4);
+    if (led.current && color !== light.current) led.current.style.background = light.current = color;
     const value = readout(def, paramsRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
   });
@@ -272,6 +277,7 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
     case 'filter': return `fc ${fmt('cutoff')}`;
     case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
+    case 'reverb': return `Decay ${num(p.decay).toFixed(1)} s`;
     case 'delay': return `Feedback ${num(p.feedback).toFixed(2)}`;
     case 'output': return analyser ? `Peak ${formatDb(levels(analyser).peak)}` : '—';
     case 'keys': return `C${p.octave}`;
@@ -369,6 +375,7 @@ function RowControl({
 
   return (
     <Knob
+      nodeId={nodeId}
       label={label}
       param={param}
       value={param ? params[param.id] ?? param.default : undefined}
@@ -383,7 +390,7 @@ function RowControl({
             }
           : undefined
       }
-      live={live ?? (param ? undefined : () => ({ text: '—' }))}
+      live={live}
       selected={connection?.selected}
       warn={warn}
     />
@@ -392,9 +399,9 @@ function RowControl({
 
 function GateLight({ nodeId, port, label, patched, text }: { nodeId: string; port: string; label: string; patched: boolean; text: string }) {
   const light = useRef<HTMLSpanElement>(null);
-  useFrame(() => {
+  useFrame(nodeId, () => {
     if (light.current) light.current.classList.toggle('on', engine.isGateOpen(nodeId, port));
-  }, patched);
+  }, { active: patched });
   return (
     <div className="knob gate">
       <span className="gate-light" ref={light} />

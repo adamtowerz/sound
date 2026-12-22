@@ -1,4 +1,5 @@
-import { useValue, type Editor, type TLShapeId } from 'tldraw';
+import { useMemo } from 'react';
+import { computed, useValue, type Editor, type TLShapeId } from 'tldraw';
 import { getWireBindings } from './WireBindingUtil';
 
 export interface InputConnection {
@@ -37,5 +38,11 @@ function getModuleConnections(editor: Editor, shapeId: TLShapeId): ModuleConnect
 }
 
 export function useModuleConnections(editor: Editor, shapeId: TLShapeId): ModuleConnections {
-  return useValue('module connections', () => getModuleConnections(editor, shapeId), [editor, shapeId]);
+  // Compared by content: every selection change recomputes this for every
+  // module, but only the ones it concerns should render again.
+  const connections = useMemo(
+    () => computed('module connections', () => getModuleConnections(editor, shapeId), { isEqual: (a, b) => JSON.stringify(a) === JSON.stringify(b) }),
+    [editor, shapeId],
+  );
+  return useValue(connections);
 }
