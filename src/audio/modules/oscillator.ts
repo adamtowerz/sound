@@ -3,14 +3,32 @@ import { glide, mtof, num } from '../util';
 
 export const WAVEFORMS = ['sine', 'triangle', 'sawtooth', 'square'] as const;
 
+/** Notes an oscillator can sound at once. */
+export const MAX_VOICES = 6;
+
+/**
+ * Which notes sound, lowest first, when `held` are down: all of them, up to
+ * MAX_VOICES, keeping the lowest (the bass of a chord matters most).
+ */
+export function chordVoices(held: Iterable<number>): number[] {
+  return [...new Set(held)].sort((a, b) => a - b).slice(0, MAX_VOICES);
+}
+
+/**
+ * Paraphonic: one voice per held note, so chords sound, all through the same
+ * output (and so the same filter, envelope and amp downstream, like a
+ * classic paraphonic analog synth). When every note is released the voices
+ * keep their last pitches; shaping the sound is the envelope's job.
+ * Without notes it's a free-running oscillator at its Freq setting.
+ */
 export const oscillator: ModuleDefinition = {
   type: 'oscillator',
   label: 'Oscillator',
   category: 'source',
-  description: 'Periodic waveform. Follows notes arriving on its pitch input.',
+  description: 'Periodic waveform. Follows notes arriving on its pitch input, chords included (up to 6 notes).',
   inputs: [
-    { id: 'pitch', label: 'Pitch', kind: 'note' },
-    { id: 'fm', label: 'FM', kind: 'audio', modulation: true },
+    { id: 'pitch', label: 'Pitch', kind: 'note', param: 'frequency' },
+    { id: 'fm', label: 'FM', kind: 'audio', modulation: true, param: 'fmAmount' },
   ],
   outputs: [{ id: 'out', label: 'Out', kind: 'audio' }],
   params: [
@@ -21,38 +39,77 @@ export const oscillator: ModuleDefinition = {
     { id: 'level', label: 'Level', type: 'number', min: 0, max: 1, default: 0.5 },
   ],
   create({ ctx }, p) {
-    const osc = new OscillatorNode(ctx, {
-      type: p.waveform as OscillatorType,
-      frequency: num(p.frequency),
-      detune: num(p.detune),
-    });
     const fm = new GainNode(ctx, { gain: num(p.fmAmount) });
+    // Shared by every voice, so detune (and a cable into it) moves them together.
+    const detune = new ConstantSourceNode(ctx, { offset: num(p.detune) });
     const out = new GainNode(ctx, { gain: num(p.level) });
-    fm.connect(osc.frequency);
-    osc.connect(out);
-    osc.start();
+    detune.start();
+
+    const voices = Array.from({ length: MAX_VOICES }, (_, i) => {
+      const osc = new OscillatorNode(ctx, { type: p.waveform as OscillatorType, frequency: num(p.frequency), detune: 0 });
+      const gain = new GainNode(ctx, { gain: i === 0 ? 1 : 0 });
+      fm.connect(osc.frequency);
+      detune.connect(osc.detune);
+      osc.connect(gain).connect(out);
+      osc.start();
+      return { osc, gain };
+    });
+
+    const held = new Set<number>();
+    let sounding: number[] = [];
+    /** What was sounding when the notes being released at `time` started letting go. */
+    let release: { time: number; notes: number[] } | null = null;
+    /** Sets the sounding notes from `time`; level is scaled so chords don't jump in volume. */
+    const voice = (notes: number[], time: number) => {
+      sounding = notes;
+      const scale = 1 / Math.sqrt(Math.max(1, notes.length));
+      voices.forEach((v, i) => {
+        v.osc.frequency.cancelScheduledValues(time);
+        v.gain.gain.cancelScheduledValues(time);
+        if (i < notes.length) v.osc.frequency.setValueAtTime(mtof(notes[i]), time);
+        // A very short ramp avoids clicks when a voice joins or leaves.
+        v.gain.gain.setTargetAtTime(i < notes.length ? scale : 0, time, 0.002);
+      });
+    };
 
     return {
       inputs: { fm },
+      audioParams: { detune: detune.offset, level: out.gain },
       outputs: { out },
       setParam(id, value) {
         switch (id) {
-          case 'waveform': osc.type = value as OscillatorType; break;
-          case 'frequency': glide(osc.frequency, num(value), ctx); break;
-          case 'detune': glide(osc.detune, num(value), ctx); break;
+          case 'waveform': for (const v of voices) v.osc.type = value as OscillatorType; break;
+          case 'frequency': glide(voices[0].osc.frequency, num(value), ctx); break;
+          case 'detune': glide(detune.offset, num(value), ctx); break;
           case 'fmAmount': glide(fm.gain, num(value), ctx); break;
           case 'level': glide(out.gain, num(value), ctx); break;
         }
       },
+      getStatus() {
+        return { values: { frequency: voices[0].osc.frequency.value } };
+      },
       onEvent(port, event) {
-        if (port === 'pitch' && event.type === 'noteOn') {
-          osc.frequency.cancelScheduledValues(event.time);
-          osc.frequency.setValueAtTime(mtof(event.note), event.time);
+        if (port !== 'pitch' || (event.type !== 'noteOn' && event.type !== 'noteOff')) return;
+        if (event.type === 'noteOn') {
+          held.add(event.note);
+          release = null;
+          voice(chordVoices(held), event.time);
+          return;
         }
+        if (!held.delete(event.note)) return;
+        if (release?.time !== event.time) release = { time: event.time, notes: sounding };
+        // Letting go of part of a chord drops just those notes; letting go of
+        // all of it keeps the whole chord ringing through the envelope's release.
+        voice(held.size > 0 ? chordVoices(held) : release.notes, event.time);
       },
       dispose() {
-        osc.stop();
-        osc.disconnect();
+        for (const v of voices) {
+          v.osc.stop();
+          v.osc.disconnect();
+          v.gain.disconnect();
+        }
+        detune.stop();
+        detune.disconnect();
         fm.disconnect();
         out.disconnect();
       },

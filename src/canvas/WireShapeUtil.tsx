@@ -15,10 +15,16 @@ import {
   type TLHandle,
   type TLHandleDragInfo,
   type TLShape,
+  type TLShapeId,
   type VecLike,
   type VecModel,
 } from 'tldraw';
+import { useRef } from 'react';
+import { engine } from '../audio/engine';
+import { getModule } from '../audio/modules';
+import { COLORS, latest, levels, meterUnit, mix, useFrame } from '../ui/signal';
 import type { Terminal } from './layout';
+import { plugType } from './Port';
 import { getPortAtPoint, getWireKind, updatePortState } from './ports';
 import { bindWire, getBindingPagePoint, getWireBindings, unbindWire } from './WireBindingUtil';
 
@@ -127,15 +133,45 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
   }
 }
 
+/**
+ * A cable: a casing in the canvas colour (so crossings read as over/under)
+ * under a grey core. Width and dash give the signal type, brightness follows
+ * the level it carries, and the one accent colour marks selection.
+ */
 function Wire({ wire }: { wire: WireShape }) {
   const editor = useEditor();
   const { start, end } = useValue('wire terminals', () => getWireTerminals(editor, wire), [editor, wire]);
-  const kind = useValue('wire kind', () => getWireKind(editor, wire.id), [editor, wire.id]);
+  const style = useValue('wire style', () => getWireStyle(editor, wire.id), [editor, wire.id]);
+  const selected = useValue('wire selected', () => editor.getSelectedShapeIds().includes(wire.id), [editor, wire.id]);
+  const core = useRef<SVGPathElement>(null);
+
+  useFrame(() => {
+    if (!core.current || selected) return;
+    const analyser = style.source ? engine.getAnalyser(style.source) : null;
+    const level = !analyser ? 0 : style.type === 'audio' ? meterUnit(levels(analyser).rms) : Math.min(1, Math.abs(latest(analyser)));
+    core.current.style.stroke = mix(COLORS.cable, COLORS.cableHot, 0.15 + level * 0.85);
+  }, style.type !== 'gate' && !selected);
+
+  const d = getWirePath(start, end);
   return (
-    <SVGContainer className={`wire kind-${kind}`}>
-      <path d={getWirePath(start, end)} />
+    <SVGContainer className={`wire plug-${style.type} ${selected ? 'selected' : ''}`}>
+      <path className="wire-casing" d={d} />
+      <path className="wire-core" d={d} ref={core} />
     </SVGContainer>
   );
+}
+
+/** Signal type (as drawn) and the module feeding the wire. */
+function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId } {
+  const { start, end } = getWireBindings(editor, wire);
+  const kind = getWireKind(editor, wire);
+  let type: 'audio' | 'cv' | 'gate' = kind === 'audio' ? 'audio' : 'gate';
+  const target = end && editor.getShape(end.toId);
+  if (type === 'audio' && target && editor.isShapeOfType(target, 'module')) {
+    const port = getModule(target.props.moduleType)?.inputs.find((p) => p.id === end.props.portId);
+    if (port) type = plugType(port);
+  }
+  return { type, source: start?.toId };
 }
 
 /** Horizontal-tangent bezier, so wires leave outputs rightwards and enter inputs from the left. */

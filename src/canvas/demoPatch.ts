@@ -5,7 +5,12 @@ import { defaultParams } from '../audio/util';
 import { getNextWireIndex } from './keepWiresAtBottom';
 import { bindWire } from './WireBindingUtil';
 
-/** A small subtractive mono synth with a melody, so a first visit makes sound straight away. */
+/**
+ * A small paraphonic synth playing a little song, so a first visit makes sound
+ * straight away (press play on the Clock): an Arranger routes the Clock's
+ * ticks to the Sequencers chosen for each bar, so the song goes verse, verse,
+ * turn, turn …
+ */
 export function createDemoPatch(editor: Editor) {
   const ids: Record<string, ReturnType<typeof createShapeId>> = {};
   const module = (name: string, type: string, x: number, y: number, params: ParamValues = {}) => {
@@ -26,17 +31,27 @@ export function createDemoPatch(editor: Editor) {
   };
 
   editor.run(() => {
-    module('seq', 'sequencer', -140, -220);
-    module('keys', 'keys', 40, 260);
-    module('osc', 'oscillator', 340, 0);
-    module('lfo', 'lfo', 340, 420, { rate: 0.5, depth: 0.6 });
-    module('env', 'envelope', 680, 420);
-    module('filter', 'filter', 680, 0, { cutoff: 900, resonance: 6, modDepth: 600 });
-    module('amp', 'amp', 1020, 160, { level: 0 });
-    module('out', 'output', 1340, 180);
+    module('clock', 'clock', -2020, -260);
+    module('arr', 'arranger', -1640, -300);
+    module('verse', 'sequencer', -1020, -560);
+    module('turn', 'sequencer', -1020, -200, { pattern: '3+7+10,,10,,12,10,7,,0+3+7,,7,,3,5,7,' });
+    module('keys', 'keys', -400, 380);
+    module('lfo', 'lfo', -350, 150, { rate: 0.5, depth: 0.6 });
+    module('osc', 'oscillator', 0, -200);
+    module('env', 'envelope', 0, 120);
+    module('filter', 'filter', 380, -200, { cutoff: 900, resonance: 6, modDepth: 600 });
+    module('amp', 'amp', 760, -120, { level: 0 });
+    module('out', 'output', 1120, -120);
 
-    wire('seq', 'notes', 'osc', 'pitch');
-    wire('seq', 'notes', 'env', 'gate');
+    // One cable carries the Clock's ticks and its reset; the Arranger passes them
+    // on to the sequencers its song picks, a bar (16 ticks) at a time.
+    wire('clock', 'clock', 'arr', 'clock');
+    wire('arr', 'a', 'verse', 'clock');
+    wire('arr', 'b', 'turn', 'clock');
+    for (const seq of ['verse', 'turn']) {
+      wire(seq, 'notes', 'osc', 'pitch');
+      wire(seq, 'notes', 'env', 'gate');
+    }
     wire('keys', 'notes', 'osc', 'pitch');
     wire('keys', 'notes', 'env', 'gate');
     wire('osc', 'out', 'filter', 'in');

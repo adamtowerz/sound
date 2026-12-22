@@ -13,3 +13,6 @@ declare function registerProcessor(
   name: string,
   processorCtor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor,
 ): void;
+
+/** The AudioContext's sample rate, as seen from the audio thread. */
+declare const sampleRate: number;

@@ -23,21 +23,79 @@ passed to `<Tldraw licenseKey=…>`.
 
 - **Add modules** from the palette: click to drop one at the centre of the view,
   or drag it onto the canvas.
-- **Wire** by dragging from a port to a port of the opposite direction (outputs
-  on the right, inputs on the left). Teal ports carry audio; amber square ports
-  carry note events. Only matching kinds connect. Drag a wire's end to move it,
-  or off a port to remove it. Inputs marked `∿` modulate a parameter (e.g. an
-  LFO into a filter's cutoff).
+- **Read a module** as one box: a header (status light, name, one live
+  readout), a knob column on the left, and a live picture of what the module
+  is doing filling the rest. Every input and every parameter is a row in the
+  knob column: a socket on the left edge, a knob, and its live value.
+- **Wire** by dragging from a socket to one of the opposite direction (outputs
+  on the right edge, inputs on the left). Plug shapes tell signal types apart:
+  ● audio, ○ modulation, ■ notes. Only matching kinds connect. Drag a wire's
+  end to move it, or off a socket to remove it.
+- **Right-click a module** for its own commands, above tldraw's usual ones:
+  Clear pattern (Sequencer), Clear song (Arranger), and Reset knobs (every
+  module; a pattern or song is kept).
+- **Turn knobs** by dragging vertically (Shift for fine control); double-click
+  to reset; click an option knob to step through its options. A patched cable
+  acts on top of its row's knob: the knob still sets the base value, a dot
+  shows the live result, and for inputs with a depth (e.g. filter cutoff) the
+  outer ring shows the modulation range. Drag the ring to change the depth
+  (below the middle inverts it). Every number parameter has a socket.
 - **Navigate** with two-finger scroll to pan and pinch to zoom.
 - Undo/redo, copy/paste, duplicate and multi-select come from tldraw. Its
   drawing tools, shape styles and media pasting are switched off
-  (`src/canvas/restrictTldraw.ts`). Double-click a slider's row to reset it.
+  (`src/canvas/restrictTldraw.ts`).
 - **Play** the Keys module with the mouse, or the `A W S E D F T G Y H U J K`
   row of your keyboard while it's selected.
-- **Sequence** a melody with the Sequencer: click or drag on its grid to place
-  notes (one per step, over an octave), click a note again to remove it, and
-  press Play. Tempo, gate length and octave are adjustable while it plays.
+- **Keep time** with the Clock: press Play on it. It sends a tick every
+  sixteenth note at its tempo on CLK, with a reset just before the first, so
+  one cable both steps and lines up whatever it drives (RESET also sends the
+  reset alone). Everything that steps is clocked from it, so it all stays in
+  time.
+- **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
+  into it): click a cell to add a note to that step (several in one
+  step play together as a chord), dragging right to hold it for longer. Drag a
+  note's right edge to change its length (past step 16 it wraps into the next
+  loop), click it to remove it, Shift-drag to paint a run of one-step notes.
+  Gate is how much of its last step a note sounds for.
+  A Sequencer holds one pattern and plays a step per tick on CLK;
+  a reset (with the ticks on CLK, or anything into RESET, e.g. another
+  Sequencer's END) sends it back to step 1, and END fires each time its loop
+  comes round.
+- **Change a clock's rate** with Rate, on the cable between a clock and what
+  it drives: ticks out = ticks in × MULT ÷ DIV (÷16 for bars, ×2 for double
+  time, 3:2 for triplets), SWING delays every second tick, SHIFT moves which
+  input tick a division lands on. Resets pass through. The Oscillator is paraphonic, so chords sound through one
+  patch: up to 6 voices, sharing the filter, envelope and amp after it.
+- **Arrange** a song with several Sequencers and an Arranger in front of
+  them. Patch a Clock into the Arranger and its lanes, A–D, into the
+  Sequencers' CLK. The Arranger steps through a song, STEP LENGTH ticks per
+  step (16: a bar), and passes its clock to the lanes each step picks: one
+  sequence, several at once (a chord of sequences) or none (silence). Click
+  cells to toggle lanes, drag to paint; LENGTH sets where the song loops.
+  Resets pass down every lane, and ON SWITCH chooses whether a sequencer
+  coming back in RESTARTs from its top or RESUMEs where it paused.
+- **Compress** with the Compressor: above THRESHOLD, RATIO dB in becomes 1 dB
+  out (soft knee), over ATTACK and RELEASE. Patch a signal into SIDE and it
+  listens to that instead (a kick ducking a pad); GR puts out how far it's
+  turning down, 0–1, to modulate anything else. Its band shows level
+  over the last few seconds against the threshold, with the part being turned
+  down highlighted; below, the curve with the signal's live position, and the
+  settings in words. Makeup gain: an Amp after it.
+- **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
+  a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
+  notes), with the same restart/resume choice. Resets always pass.
 - The document is saved in the browser (IndexedDB) automatically.
+
+## Design rules
+
+- **One job per module.** A module that does two things is two modules.
+- **Maximally expressive.** Every control should allow everything its model
+  can mean, even uses nobody has asked for yet: every number parameter is
+  patchable, a sequencer step can hold a chord, an arranger step any set of
+  sequences (including none).
+- **Grey until it matters.** Colour only for selection and problems.
+- **Sentence case everywhere.** No all-caps labels, buttons or readouts;
+  acronyms (LFO, CV, ADSR) and note names keep their capitals.
 
 ## Architecture
 
@@ -54,9 +112,10 @@ src/
     WireShapeUtil   A `wire` shape: bezier between two ports, draggable ends
     WireBindingUtil Binds each wire end to a port on a module
     PointingPort    Select-tool state for dragging a new wire out of a port
-    layout.ts       Fixed module layout, so port positions are computable
+    layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
+    connections.ts  What's plugged into a module, for its sockets, knobs and jacks
     syncEngine.ts   Feeds the document and selection into the engine
-  ui/               Palette, parameter controls, keyboard, scope
+  ui/               Palette, knobs, data-band visualizations, keyboard, sequencer grid
 ```
 
 **The document is the patch.** Modules are tldraw shapes whose props hold the
@@ -76,17 +135,49 @@ nothing audio-wise.
 synchronously, so module sections have fixed heights (`canvas/layout.ts`,
 mirrored in `styles.css`) and port positions follow from the definition.
 
+**Inputs and parameters are one concept.** An input can name the parameter it
+drives (`PortSpec.param`) and, for modulation, the parameter that scales it
+(`depthParam`). Layout turns each input into a row with that parameter's knob,
+then gives every remaining parameter a knob-only row.
+
+**Every number parameter is patchable.** `audio/patchable.ts` gives each
+number parameter that no input drives a modulation input of its own, plus a
+hidden depth parameter (`<param>.mod`, −1…1 of the parameter's range, so
+negative depth inverts). The engine implements these generically: a depth
+gain node summed into the parameter's AudioParam when the module exposes one
+(`ModuleInstance.audioParams`, so modulation runs at audio rate), otherwise
+the cable is sampled every 10 ms and base + cable is applied through
+`setParam` (e.g. envelope times, sequencer tempo). Option parameters (waveform,
+filter mode, octave) aren't patchable.
+
+**Grey until it matters.** The visual language (`styles.css`, and `COLORS` in
+`ui/signal.ts` for canvas-drawn UI) is neutral greys; colour is reserved for
+the selection (blue) and for problems (amber warnings, red clipping). Signal
+type is shown by plug shape and wire stroke, never by colour.
+
 **Modules are data-driven.** A `ModuleDefinition` declares its ports and
 parameters and has a `create()` returning a `ModuleInstance` (its input/output
 AudioNodes, `setParam`, optional `onEvent`, `dispose`). The canvas renders any
 module generically from its definition, so adding a module means adding one
 file to `src/audio/modules/` and listing it in `modules/index.ts`.
 
-**Two kinds of signal.** `audio` ports are Web Audio connections, used for both
-sound and modulation (modulation inputs go through a gain node that sets the
-depth, into an AudioParam). `note` ports carry `NoteEvent`s, timestamped in
-AudioContext time; the engine routes them along note edges to each target's
-`onEvent`. This is the seam sequencers plug into.
+**Three kinds of signal.** `audio` ports are Web Audio connections, used for
+both sound and modulation (modulation inputs go through a gain node that sets
+the depth, into an AudioParam). `note` ports carry note on/off events and
+`trigger` ports carry timing events (ticks, and on the same cable resets, which
+realign a module, and stops, which say no more ticks are coming so held notes
+can end), both
+timestamped in AudioContext time; the engine routes them along their wires to
+each target's `onEvent`.
+
+**Time is a signal.** Only the Clock keeps time: a lookahead scheduler (a
+25 ms timer emitting every tick due in the next 120 ms with its exact time).
+Everything that steps is driven by its ticks, so a song is a patch: a Clock
+feeding an Arranger that routes its ticks to one Sequencer at a time. Each
+module does one job (keep time, choose, play a pattern). Where one module's
+events feed another's, the upstream one should react first:
+`graph.ts`'s `eventRanks` ranks modules by how far their events reach, and
+the engine delivers every event to higher-ranked targets first.
 
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto
@@ -95,16 +186,20 @@ before the speakers. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 
-- **Sequencing.** The Sequencer (`audio/modules/sequencer.ts`) uses a lookahead
-  scheduler: a 25 ms timer emits every note due in the next 120 ms with its
-  exact AudioContext time, through the same note ports Keys uses. Next steps: a
-  shared transport/clock so several sequencers stay in sync, running the timer
-  in a Worker (browsers throttle main-thread timers in background tabs, which
-  would cause gaps), and longer patterns, velocity and ties.
-- **Polyphony.** Today a patch is monophonic. The likely route is to let a
+- **Sequencing.** Next steps: running the Clock's timer in a Worker (browsers
+  throttle main-thread timers in background tabs, which would cause gaps);
+  logic modules so gates can decide what plays (a sequential switch, counters,
+  probability and conditions on steps); a stepped CV output on the Sequencer
+  for addressing other modules; and longer patterns, velocity and ties.
+- **Polyphony.** Today a patch is paraphonic at most: the Oscillator plays
+  chords, but every note shares one filter, envelope and amp, so the notes of
+  a chord can't be shaped separately. The likely route to full polyphony is to let a
   sub-patch (an "instrument") be instantiated once per voice, with a voice
   allocator distributing notes, so a user-built synth can be reused by
   sequencers as a single node.
+- **Audio-thread DSP.** The Compressor's DSP (`audio/dsp/compressor.ts`) is a
+  plain class run by an AudioWorklet (`worklets/compressor.worklet.ts`), so it
+  is unit tested without Web Audio; that's the pattern for new processors.
 - **WASM DSP.** Heavy processing belongs in AudioWorklet processors (see
   `worklets/noise.worklet.ts`). Compile the WASM module on the main thread, post
   it to the processor through its `port`, and instantiate it there. The dev

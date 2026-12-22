@@ -3,10 +3,11 @@
  * patch the user edits. The UI never touches Web Audio nodes directly: it
  * hands the engine a new AudioGraph and the engine applies the difference.
  */
-import { diffGraph, EMPTY_GRAPH, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
+import { diffGraph, EMPTY_GRAPH, eventRanks, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
-import type { ModuleInstance, ModuleStatus, NoteEvent } from './types';
-import { withDefaults } from './util';
+import { depthSpan } from './patchable';
+import type { ModuleDefinition, ModuleEvent, ModuleInstance, ModuleStatus, NumberParamSpec, ParamValues, PortSpec } from './types';
+import { glide, num, withDefaults } from './util';
 import { WORKLET_URLS } from './worklets';
 
 export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'error';
@@ -16,11 +17,33 @@ interface LiveModule {
   instance: ModuleInstance;
   /** Taps the module's first audio output for scopes; created on demand. */
   analyser?: AnalyserNode;
+  /** Generic parameter inputs (see patchable.ts), by port id. */
+  paramInputs: Record<string, ParamInput>;
 }
+
+/**
+ * A cable into a parameter: its signal is scaled by the depth, then either
+ * summed into the parameter's AudioParam, or (for parameters without one)
+ * sampled at control rate and applied through setParam.
+ */
+interface ParamInput {
+  port: PortSpec;
+  param: NumberParamSpec;
+  depth: GainNode;
+  /** Present for control-rate parameters. */
+  sampler?: AnalyserNode;
+  /** The value last passed to setParam by the sampler. */
+  applied?: number;
+}
+
+/** How often control-rate parameters follow their cables. */
+const CONTROL_RATE_MS = 10;
 
 interface Route {
   target: string;
   port: string;
+  /** Notes sent down this wire and not yet ended, so unplugging it can end them. */
+  held: Set<number>;
 }
 
 export class AudioEngine {
@@ -29,8 +52,15 @@ export class AudioEngine {
   /** What's actually built, versus `wanted`, the latest graph from the UI. */
   private built: AudioGraph = EMPTY_GRAPH;
   private wanted: AudioGraph = EMPTY_GRAPH;
-  /** Note routing: `${node}:${port}` to the inputs it feeds. */
-  private noteRoutes = new Map<string, Route[]>();
+  /**
+   * Event routing (note and trigger wires): `${node}:${port}` to the inputs it
+   * feeds, upstream modules first (see eventRanks).
+   */
+  private eventRoutes = new Map<string, Route[]>();
+  /** Recent events per `${node}:${port}` input, for gate lights. Events can be scheduled ahead. */
+  private gateEvents = new Map<string, ModuleEvent[]>();
+  /** Which inputs of each module have a wire, as last told to the module. */
+  private patched = new Map<string, string>();
 
   private masterBus!: GainNode;
   /** Mutes the main mix while a node is being previewed. */
@@ -40,6 +70,8 @@ export class AudioEngine {
 
   private previewId: string | null = null;
   private previewTap: AudioNode | null = null;
+
+  private sampleBuffer = new Float32Array(32);
 
   private _status: EngineStatus = 'idle';
   private listeners = new Set<() => void>();
@@ -89,6 +121,8 @@ export class AudioEngine {
 
       ctx.onstatechange = () => this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
       this.ctx = ctx;
+      // The engine lives as long as the page, so this timer is never cleared.
+      setInterval(() => this.followControlRateCables(), CONTROL_RATE_MS);
       this.apply();
       this.updatePreview();
       this.setStatus(ctx.state === 'running' ? 'running' : 'suspended');
@@ -120,10 +154,38 @@ export class AudioEngine {
   }
 
   /** Sends a note event out of a node's port, e.g. from the on-screen keyboard. */
-  emit(nodeId: string, port: string, event: NoteEvent) {
-    for (const route of this.noteRoutes.get(`${nodeId}:${port}`) ?? []) {
-      this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+  emit(nodeId: string, port: string, event: ModuleEvent) {
+    for (const route of this.eventRoutes.get(`${nodeId}:${port}`) ?? []) this.deliver(route, event);
+  }
+
+  private deliver(route: Route, event: ModuleEvent) {
+    if (event.type === 'noteOn') route.held.add(event.note);
+    else if (event.type === 'noteOff') route.held.delete(event.note);
+    this.modules.get(route.target)?.instance.onEvent?.(route.port, event);
+    const key = `${route.target}:${route.port}`;
+    const events = this.gateEvents.get(key) ?? [];
+    events.push(event);
+    // Long enough that a note held under a busy melody is still on record.
+    if (events.length > 128) events.splice(0, events.length - 128);
+    this.gateEvents.set(key, events);
+  }
+
+  /**
+   * Whether an event input is lit, as of the audio clock: a note input while a
+   * note is held, a trigger input briefly after each trigger.
+   */
+  isGateOpen(nodeId: string, port: string): boolean {
+    const events = this.gateEvents.get(`${nodeId}:${port}`);
+    if (!events) return false;
+    const now = this.now();
+    let held = 0;
+    for (const e of events) {
+      if (e.time > now) continue;
+      if (e.type === 'trigger' || e.type === 'reset') held = now - e.time < 0.05 ? 1 : 0;
+      else if (e.type === 'stop') continue;
+      else held = e.type === 'noteOn' ? held + 1 : Math.max(0, held - 1);
     }
+    return held > 0;
   }
 
   /**
@@ -149,6 +211,14 @@ export class AudioEngine {
     this.modules.get(nodeId)?.instance.command?.(name);
   }
 
+  /** Fills `magnitude` with a module's response at `frequencies`. False if it has none. */
+  getResponse(nodeId: string, frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): boolean {
+    const instance = this.modules.get(nodeId)?.instance;
+    if (!instance?.getResponse) return false;
+    instance.getResponse(frequencies, magnitude);
+    return true;
+  }
+
   getStatus(nodeId: string): ModuleStatus | undefined {
     return this.modules.get(nodeId)?.instance.getStatus?.();
   }
@@ -163,7 +233,12 @@ export class AudioEngine {
       const live = this.modules.get(n.id);
       live?.instance.dispose();
       live?.analyser?.disconnect();
+      for (const input of Object.values(live?.paramInputs ?? {})) {
+        input.depth.disconnect();
+        input.sampler?.disconnect();
+      }
       this.modules.delete(n.id);
+      this.patched.delete(n.id);
     }
     for (const n of diff.addedNodes) {
       const def = getModule(n.type);
@@ -179,10 +254,16 @@ export class AudioEngine {
         },
         withDefaults(def, n.params),
       );
-      this.modules.set(n.id, { node: n, instance });
+      this.modules.set(n.id, { node: n, instance, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
     }
     for (const c of diff.paramChanges) {
-      this.modules.get(c.id)?.instance.setParam(c.param, c.value);
+      const live = this.modules.get(c.id);
+      live?.instance.setParam(c.param, c.value);
+      for (const input of Object.values(live?.paramInputs ?? {})) {
+        if (input.port.depthParam === c.param) glide(input.depth.gain, depthSpan(input.port, input.param, num(c.value)), ctx);
+        // A new base value: let the sampler re-apply base + cable.
+        if (input.param.id === c.param) input.applied = undefined;
+      }
     }
     for (const e of diff.addedEdges) this.connect(e, true);
 
@@ -191,18 +272,36 @@ export class AudioEngine {
       if (live) live.node = n;
     }
     this.built = this.wanted;
-    this.rebuildNoteRoutes();
+    this.rebuildEventRoutes();
+    this.updatePatched();
     const touched = (n: GraphNode) => n.id === this.previewId;
     if (diff.addedNodes.some(touched) || diff.removedNodes.some(touched)) this.updatePreview();
+  }
+
+  /** Applies base value + cable to parameters that have no AudioParam. */
+  private followControlRateCables() {
+    const buf = this.sampleBuffer;
+    for (const live of this.modules.values()) {
+      for (const input of Object.values(live.paramInputs)) {
+        if (!input.sampler) continue;
+        input.sampler.getFloatTimeDomainData(buf);
+        const { param } = input;
+        const base = num(live.node.params[param.id] ?? param.default);
+        const value = Math.min(param.max, Math.max(param.min, base + buf[buf.length - 1]));
+        if (input.applied !== undefined && Math.abs(value - input.applied) <= (param.max - param.min) * 1e-4) continue;
+        input.applied = value;
+        live.instance.setParam(param.id, value);
+      }
+    }
   }
 
   private connect(e: GraphEdge, on: boolean) {
     const from = this.modules.get(e.source);
     const to = this.modules.get(e.target);
     if (!from || !to) return;
-    if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // note edges are routed, not wired
+    if (findPort(from.node.type, 'outputs', e.sourceHandle)?.kind !== 'audio') return; // event edges are routed, not wired
     const out = from.instance.outputs[e.sourceHandle];
-    const input = to.instance.inputs[e.targetHandle];
+    const input = to.instance.inputs[e.targetHandle] ?? to.paramInputs[e.targetHandle]?.depth;
     if (!out || !input) return;
     if (on) {
       out.connect(input);
@@ -215,15 +314,44 @@ export class AudioEngine {
     }
   }
 
-  private rebuildNoteRoutes() {
-    this.noteRoutes.clear();
+  private rebuildEventRoutes() {
+    const wire = (source: string, r: Route) => `${source}->${r.target}:${r.port}`;
+    const before = new Map([...this.eventRoutes].flatMap(([source, routes]) => routes.map((r) => [wire(source, r), r] as const)));
+    this.eventRoutes.clear();
+    const ranks = eventRanks(this.built);
     for (const e of this.built.edges) {
       const source = this.modules.get(e.source);
-      if (!source || findPort(source.node.type, 'outputs', e.sourceHandle)?.kind !== 'note') continue;
+      const kind = source && findPort(source.node.type, 'outputs', e.sourceHandle)?.kind;
+      if (!kind || kind === 'audio') continue;
       const key = `${e.source}:${e.sourceHandle}`;
-      const routes = this.noteRoutes.get(key) ?? [];
-      routes.push({ target: e.target, port: e.targetHandle });
-      this.noteRoutes.set(key, routes);
+      const routes = this.eventRoutes.get(key) ?? [];
+      const route: Route = { target: e.target, port: e.targetHandle, held: new Set() };
+      const id = wire(key, route);
+      route.held = before.get(id)?.held ?? route.held;
+      before.delete(id);
+      routes.push(route);
+      this.eventRoutes.set(key, routes);
+    }
+    // Wires that are gone take their held notes with them.
+    for (const route of before.values()) {
+      for (const note of [...route.held]) this.deliver(route, { type: 'noteOff', note, time: this.now() });
+    }
+    for (const routes of this.eventRoutes.values()) routes.sort((a, b) => (ranks.get(b.target) ?? 0) - (ranks.get(a.target) ?? 0));
+  }
+
+  /** Tells modules which of their inputs are wired, when that changes. */
+  private updatePatched() {
+    const inputs = new Map<string, Set<string>>();
+    for (const e of this.built.edges) {
+      if (!inputs.has(e.target)) inputs.set(e.target, new Set());
+      inputs.get(e.target)!.add(e.targetHandle);
+    }
+    for (const [id, live] of this.modules) {
+      const ports = inputs.get(id) ?? new Set<string>();
+      const key = [...ports].sort().join(',');
+      if (this.patched.get(id) === key) continue;
+      this.patched.set(id, key);
+      live.instance.setPatched?.(ports);
     }
   }
 
@@ -255,3 +383,23 @@ export class AudioEngine {
 }
 
 export const engine = new AudioEngine();
+
+function createParamInputs(ctx: AudioContext, def: ModuleDefinition, instance: ModuleInstance, params: ParamValues) {
+  const inputs: Record<string, ParamInput> = {};
+  for (const port of def.inputs) {
+    if (!port.modulation || !port.param || !port.depthParam || port.id in instance.inputs) continue;
+    const param = def.params.find((p) => p.id === port.param);
+    if (param?.type !== 'number') continue;
+    const depth = new GainNode(ctx, { gain: depthSpan(port, param, num(params[port.depthParam])) });
+    const target = instance.audioParams?.[param.id];
+    let sampler: AnalyserNode | undefined;
+    if (target) {
+      depth.connect(target);
+    } else {
+      sampler = new AnalyserNode(ctx, { fftSize: 32 });
+      depth.connect(sampler);
+    }
+    inputs[port.id] = { port, param, depth, sampler };
+  }
+  return inputs;
+}

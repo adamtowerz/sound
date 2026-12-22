@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
-import { formatPattern, parsePattern, PITCHES, STEPS, type Pattern } from '../audio/pattern';
+import { formatNotes, maxLength, parseNotes, PITCHES, removeNote, setNote, STEPS, type NotePattern } from '../audio/pattern';
 import { useEngineStatus } from './useEngine';
 
 const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -13,88 +13,153 @@ interface Props {
   onChange(pattern: string): void;
 }
 
+/** A drag in progress: sizing a note, or (Shift) painting and erasing one-step notes. */
+type Drag =
+  | { mode: 'size'; step: number; pitch: number; moved: boolean; added: boolean; /** Columns to add: a loop, when the edge had wrapped round. */ wrap: number }
+  | { mode: 'draw' | 'erase' };
+
 /**
- * Transport and piano-roll grid for the Sequencer module. Columns are steps,
- * rows are pitches (high at the top); each step holds at most one note.
- * Click or drag to paint notes; click a note again to clear it.
+ * Piano-roll grid for the Sequencer module. Columns are steps, rows are
+ * pitches (high at the top). Several notes can start on a step, and each can
+ * last several. Click an empty cell to add a note, dragging right to hold it
+ * for longer; drag a note's right edge to change its length (past the last
+ * step, it wraps into the next loop). Click a note to remove it. Shift-drag
+ * paints a run of one-step notes. Clearing the whole pattern is on the
+ * module's context menu.
  */
 export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props) {
-  const pattern = parsePattern(text);
+  const pattern = parseNotes(text);
   const status = useEngineStatus();
   const { playing, step: playhead } = usePlayhead(nodeId);
-  // While dragging: whether we're drawing notes or erasing them.
-  const paint = useRef<'draw' | 'erase' | null>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  const [sizing, setSizing] = useState(false);
+  // Drags outlive a render, so they read the newest pattern and callback from here.
+  const latest = useRef({ text, onChange });
+  latest.current = { text, onChange };
+
+  const write = (next: NotePattern) => {
+    const formatted = formatNotes(next);
+    if (formatted === latest.current.text) return;
+    latest.current.text = formatted;
+    latest.current.onChange(formatted);
+  };
+
+  const remove = (step: number, pitch: number) => write(removeNote(parseNotes(latest.current.text), step, pitch));
+
+  const add = (step: number, pitch: number) => {
+    const next = setNote(parseNotes(latest.current.text), step, { pitch, length: 1 });
+    write(next);
+    // Audition what you're writing while stopped: everything that starts on that step.
+    if (playing || status !== 'running') return;
+    const now = engine.now();
+    const notes = next[step].map((n) => 12 * (octave + 1) + n.pitch);
+    for (const note of notes) engine.emit(nodeId, 'notes', { type: 'noteOn', note, velocity: 1, time: now });
+    for (const note of notes) engine.emit(nodeId, 'notes', { type: 'noteOff', note, time: now + 0.2 });
+  };
 
   useEffect(() => {
-    const end = () => (paint.current = null);
+    /** The column under the pointer; past the right edge it keeps counting. */
+    const column = (x: number) => {
+      const cells = grid.current?.querySelector('.sequencer-row')?.querySelectorAll('.sequencer-cell');
+      if (!cells?.length) return 0;
+      const left = cells[0].getBoundingClientRect().left;
+      return Math.floor(((x - left) / (cells[cells.length - 1].getBoundingClientRect().right - left)) * STEPS);
+    };
+    const move = (e: globalThis.PointerEvent) => {
+      const d = drag.current;
+      if (d?.mode !== 'size') return;
+      const current = parseNotes(latest.current.text);
+      const note = current[d.step].find((n) => n.pitch === d.pitch);
+      if (!note) return;
+      const length = Math.min(maxLength(current, d.step, d.pitch), Math.max(1, column(e.clientX) + d.wrap - d.step + 1));
+      // An edge can be grabbed a little outside its column, so wait for a real change.
+      if (length === note.length) return;
+      d.moved = true;
+      write(setNote(current, d.step, { ...note, length }));
+    };
+    const end = (e: globalThis.PointerEvent) => {
+      const d = drag.current;
+      drag.current = null;
+      setSizing(false);
+      // Pressing an existing note's edge without dragging it is a click on the note.
+      if (e.type === 'pointerup' && d?.mode === 'size' && !d.moved && !d.added) remove(d.step, d.pitch);
+    };
+    window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
-    return () => window.removeEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
   }, []);
 
-  const write = (next: Pattern, step: number) => {
-    onChange(formatPattern(next));
-    const offset = next[step];
-    // Audition placed notes while stopped, so you hear what you're writing.
-    if (offset !== null && !playing && status === 'running') {
-      const note = 12 * (octave + 1) + offset;
-      const now = engine.now();
-      engine.emit(nodeId, 'notes', { type: 'noteOn', note, velocity: 1, time: now });
-      engine.emit(nodeId, 'notes', { type: 'noteOff', note, time: now + 0.15 });
-    }
-  };
-
-  const onDown = (step: number, pitch: number) => {
-    const erasing = pattern[step] === pitch;
-    paint.current = erasing ? 'erase' : 'draw';
-    write(pattern.map((n, i) => (i === step ? (erasing ? null : pitch) : n)), step);
-  };
-
-  const onEnter = (step: number, pitch: number) => {
-    if (paint.current === 'draw' && pattern[step] !== pitch) {
-      write(pattern.map((n, i) => (i === step ? pitch : n)), step);
-    } else if (paint.current === 'erase' && pattern[step] === pitch) {
-      write(pattern.map((n, i) => (i === step ? null : n)), step);
-    }
+  const size = (step: number, pitch: number, added: boolean, wrap = 0) => {
+    drag.current = { mode: 'size', step, pitch, moved: false, added, wrap };
+    setSizing(true);
   };
 
   const rows = Array.from({ length: PITCHES }, (_, i) => PITCHES - 1 - i);
+  const head = playing ? playhead : undefined;
 
   return (
-    <div className="sequencer">
-      <div className="sequencer-transport">
-        <button
-          className={`transport-button ${playing ? 'playing' : ''}`}
-          disabled={status !== 'running'}
-          onClick={() => engine.command(nodeId, playing ? 'stop' : 'play')}
-        >
-          {playing ? '■ Stop' : '▶ Play'}
-        </button>
-        <button className="transport-button" onClick={() => onChange(formatPattern(Array(STEPS).fill(null)))}>
-          Clear
-        </button>
-      </div>
-      <div className="sequencer-grid" onPointerLeave={() => (paint.current = null)}>
+    <div className={`sequencer ${sizing ? 'sizing' : ''}`}>
+      <div className="sequencer-grid" ref={grid}>
         {rows.map((pitch) => (
           <div key={pitch} className={`sequencer-row ${BLACK.has(pitch % 12) ? 'black' : ''}`}>
             <span className="sequencer-note">{pitch % 12 === 0 ? `C${octave + Math.floor(pitch / 12)}` : ''}</span>
-            {pattern.map((n, step) => (
+            {pattern.map((_, step) => (
               <div
                 key={step}
-                className={[
-                  'sequencer-cell',
-                  n === pitch && 'on',
-                  step === playhead && 'playhead',
-                  step % 4 === 0 && 'beat',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+                className={['sequencer-cell', step === head && 'playhead', step % 4 === 0 && 'beat'].filter(Boolean).join(' ')}
+                style={{ gridColumn: step + 2 }}
                 title={`${NOTE_NAMES[pitch % 12]}${octave + Math.floor(pitch / 12)}, step ${step + 1}`}
                 onPointerDown={(e) => {
-                  if (e.button === 0) onDown(step, pitch);
+                  if (e.button !== 0) return;
+                  add(step, pitch);
+                  if (e.shiftKey) drag.current = { mode: 'draw' };
+                  else size(step, pitch, true);
                 }}
-                onPointerEnter={() => onEnter(step, pitch)}
+                onPointerEnter={() => drag.current?.mode === 'draw' && add(step, pitch)}
               />
             ))}
+            {pattern.flatMap((notes, step) =>
+              notes
+                .filter((n) => n.pitch === pitch)
+                .flatMap(({ length }) => {
+                  const lit = head !== undefined && (head - step + STEPS) % STEPS < length;
+                  // A note running past the last step is drawn in two parts, the second from step 1.
+                  const first = Math.min(length, STEPS - step);
+                  const parts = [{ from: step, span: first }];
+                  if (length > first) parts.push({ from: 0, span: length - first });
+                  return parts.map(({ from, span }, i) => (
+                    <div
+                      key={`${step}-${i}`}
+                      className={['sequencer-bar', lit && 'playhead', from % 4 === 0 && 'beat', i > 0 && 'wrapped'].filter(Boolean).join(' ')}
+                      style={{ gridColumn: `${from + 2} / span ${span}` }}
+                      title={`${NOTE_NAMES[pitch % 12]}${octave + Math.floor(pitch / 12)}, step ${step + 1}, ${length} ${length === 1 ? 'step' : 'steps'}. Drag the right edge to change its length`}
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        drag.current = { mode: 'erase' };
+                        remove(step, pitch);
+                      }}
+                      onPointerEnter={() => drag.current?.mode === 'erase' && remove(step, pitch)}
+                    >
+                      {i === parts.length - 1 && (
+                        <span
+                          className="sequencer-edge"
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.stopPropagation();
+                            size(step, pitch, false, i > 0 ? STEPS : 0);
+                          }}
+                        />
+                      )}
+                    </div>
+                  ));
+                }),
+            )}
           </div>
         ))}
       </div>
@@ -102,15 +167,15 @@ export function SequencerGrid({ nodeId, pattern: text, octave, onChange }: Props
   );
 }
 
-/** Polls the engine each frame for whether the sequencer is playing and which step is sounding. */
-function usePlayhead(nodeId: string) {
-  const [state, setState] = useState<{ playing: boolean; step?: number }>({ playing: false });
+/** Polls the engine each frame for whether a stepper is running, which step is sounding, and (for an Arranger) which lanes, as a bit mask. */
+export function usePlayhead(nodeId: string) {
+  const [state, setState] = useState<{ playing: boolean; step?: number; lanes?: number }>({ playing: false });
   useEffect(() => {
     let frame = 0;
     const poll = () => {
       const s = engine.getStatus(nodeId);
-      const playing = !!s?.playing;
-      setState((prev) => (prev.playing === playing && prev.step === s?.step ? prev : { playing, step: s?.step }));
+      const next = { playing: !!s?.playing, step: s?.step, lanes: s?.values?.lanes };
+      setState((prev) => (prev.playing === next.playing && prev.step === next.step && prev.lanes === next.lanes ? prev : next));
       frame = requestAnimationFrame(poll);
     };
     poll();

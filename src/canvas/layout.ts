@@ -1,26 +1,32 @@
 /**
- * Module shapes are laid out from fixed row heights, so port positions and the
+ * Module shapes are laid out from fixed sizes, so port positions and the
  * shape's geometry can be computed without measuring the DOM. The CSS in
  * styles.css uses the same numbers (see the --module-* variables).
+ *
+ * A module is one box: a header across the full width, then a knob column on
+ * the left beside a full-bleed data band. Every input and every parameter is a
+ * row in the knob column: [socket][knob]. Inputs sit on the left edge, outputs
+ * on the right edge of the data band.
  */
 import { getModule } from '../audio/modules';
 import { PITCHES } from '../audio/pattern';
-import type { ModuleDefinition, PortKind } from '../audio/types';
+import type { EnumParamSpec, ModuleDefinition, NumberParamSpec, PortKind, PortSpec } from '../audio/types';
 import { controlParams } from '../audio/util';
 
-export const MODULE_WIDTH = 240;
+export const HEADER_HEIGHT = 26;
+export const KNOB_COLUMN = 54;
+export const ROW_HEIGHT = 54;
+export const ROWS_PADDING = 6;
+/** Knob centre, measured from the top of its row. */
+export const KNOB_Y = 17;
+export const BAND_WIDTH = 210;
+export const BAND_MIN_HEIGHT = 112;
+export const KEYBOARD_WIDTH = 260;
+export const KEYBOARD_HEIGHT = 88;
 export const SEQUENCER_WIDTH = 420;
-export const HEADER_HEIGHT = 34;
-export const PORT_ROW_HEIGHT = 22;
-export const PORTS_PADDING = 4;
-export const KEYBOARD_HEIGHT = 72;
 export const SEQUENCER_PADDING = 8;
-export const SEQUENCER_TRANSPORT_HEIGHT = 30;
 export const SEQUENCER_ROW_HEIGHT = 12;
-export const PARAM_ROW_HEIGHT = 26;
-export const PARAMS_PADDING = 8;
-export const SCOPE_HEIGHT = 66;
-export const PORT_RADIUS = 6;
+export const PORT_RADIUS = 7;
 
 export type Terminal = 'start' | 'end';
 
@@ -33,25 +39,83 @@ export interface PortLayout {
   kind: PortKind;
 }
 
-/** A section between the ports and the parameters, drawn by the module's own UI. */
-export type ModuleBody = 'keyboard' | 'sequencer' | null;
+export type ControlParam = NumberParamSpec | EnumParamSpec;
+
+/** One row of the knob column: an input, a parameter, or an input and the parameter it drives. */
+export interface RowLayout {
+  id: string;
+  label: string;
+  /** Knob centre. */
+  y: number;
+  /** The socket, if this row takes a cable. */
+  port?: PortSpec;
+  /** The knob, if this row has something to set. */
+  param?: ControlParam;
+  /** How far a patched cable moves `param`; shown as the knob's outer ring. */
+  depth?: NumberParamSpec;
+}
+
+/** What the data band shows, drawn by ui/Viz.tsx, or a module's own UI. */
+export type BandKind = 'scope' | 'history' | 'filter' | 'level' | 'delay' | 'output' | 'keyboard' | 'sequencer' | 'arranger' | 'clock' | 'rate' | 'valve' | 'compressor';
 
 export interface ModuleLayout {
   width: number;
   height: number;
+  rows: RowLayout[];
   ports: Record<string, PortLayout>;
-  body: ModuleBody;
-  hasScope: boolean;
+  band: { kind: BandKind; x: number; y: number; width: number; height: number };
 }
 
-const BODIES: Record<string, { body: ModuleBody; height: number; width?: number }> = {
-  keys: { body: 'keyboard', height: KEYBOARD_HEIGHT },
+const BANDS: Record<string, { kind: BandKind; width?: number; height?: number }> = {
+  oscillator: { kind: 'scope' },
+  noise: { kind: 'scope' },
+  lfo: { kind: 'history' },
+  envelope: { kind: 'history' },
+  filter: { kind: 'filter' },
+  amp: { kind: 'level' },
+  delay: { kind: 'delay' },
+  output: { kind: 'output' },
+  keys: { kind: 'keyboard', width: KEYBOARD_WIDTH, height: KEYBOARD_HEIGHT },
   sequencer: {
-    body: 'sequencer',
-    height: SEQUENCER_PADDING * 2 + SEQUENCER_TRANSPORT_HEIGHT + PITCHES * SEQUENCER_ROW_HEIGHT,
+    kind: 'sequencer',
     width: SEQUENCER_WIDTH,
+    height: SEQUENCER_PADDING * 2 + PITCHES * SEQUENCER_ROW_HEIGHT,
   },
+  arranger: { kind: 'arranger', width: SEQUENCER_WIDTH, height: 190 },
+  clock: { kind: 'clock' },
+  rate: { kind: 'rate' },
+  valve: { kind: 'valve' },
+  compressor: { kind: 'compressor' },
 };
+
+/**
+ * Inputs that don't drive a parameter come first (audio in, notes); then each
+ * parameter in the module's own order, on one row with the input that drives
+ * it, if any. Depth parameters ride on their input's knob (the outer ring)
+ * rather than getting a row of their own.
+ */
+export function buildRows(def: ModuleDefinition): Omit<RowLayout, 'y'>[] {
+  const params = controlParams(def) as ControlParam[];
+  const byId = new Map(params.map((p) => [p.id, p]));
+  const driver = new Map(def.inputs.filter((p) => p.param && byId.has(p.param)).map((p) => [p.param!, p]));
+  const depths = new Set(def.inputs.map((p) => p.depthParam).filter(Boolean));
+  const rows: Omit<RowLayout, 'y'>[] = def.inputs
+    .filter((port) => !port.param || !byId.has(port.param))
+    .map((port) => ({ id: port.id, label: port.label, port }));
+  for (const param of params) {
+    if (depths.has(param.id)) continue;
+    const port = driver.get(param.id);
+    if (!port) {
+      rows.push({ id: param.id, label: param.label, param });
+      continue;
+    }
+    const depth = port.depthParam ? byId.get(port.depthParam) : undefined;
+    rows.push({ id: port.id, label: port.label, port, param, depth: depth?.type === 'number' ? depth : undefined });
+  }
+  return rows;
+}
+
+export const rowY = (i: number) => HEADER_HEIGHT + ROWS_PADDING + i * ROW_HEIGHT + KNOB_Y;
 
 const cache = new Map<string, ModuleLayout>();
 
@@ -61,29 +125,26 @@ export function getModuleLayout(type: string): ModuleLayout {
     const def = getModule(type);
     layout = def
       ? computeLayout(def)
-      : { width: MODULE_WIDTH, height: HEADER_HEIGHT, ports: {}, body: null, hasScope: false };
+      : { width: KNOB_COLUMN + BAND_WIDTH, height: HEADER_HEIGHT + BAND_MIN_HEIGHT, rows: [], ports: {}, band: { kind: 'scope', x: KNOB_COLUMN, y: HEADER_HEIGHT, width: BAND_WIDTH, height: BAND_MIN_HEIGHT } };
     cache.set(type, layout);
   }
   return layout;
 }
 
 function computeLayout(def: ModuleDefinition): ModuleLayout {
-  const rows = Math.max(def.inputs.length, def.outputs.length);
-  const body = BODIES[def.type];
-  const width = body?.width ?? MODULE_WIDTH;
-  const params = controlParams(def).length;
+  const band = BANDS[def.type] ?? { kind: 'scope' };
+  const rows = buildRows(def).map((r, i) => ({ ...r, y: rowY(i) }));
+  const bandWidth = band.width ?? BAND_WIDTH;
+  const width = KNOB_COLUMN + bandWidth;
+  const height = HEADER_HEIGHT + Math.max(rows.length * ROW_HEIGHT + ROWS_PADDING * 2, band.height ?? BAND_MIN_HEIGHT);
+
   const ports: Record<string, PortLayout> = {};
-  const rowY = (i: number) => HEADER_HEIGHT + PORTS_PADDING + i * PORT_ROW_HEIGHT + PORT_ROW_HEIGHT / 2;
-  def.inputs.forEach((p, i) => (ports[p.id] = { id: p.id, x: 0, y: rowY(i), terminal: 'end', kind: p.kind }));
-  def.outputs.forEach((p, i) => (ports[p.id] = { id: p.id, x: width, y: rowY(i), terminal: 'start', kind: p.kind }));
+  for (const r of rows) if (r.port) ports[r.port.id] = { id: r.port.id, x: 0, y: r.y, terminal: 'end', kind: r.port.kind };
+  const bandHeight = height - HEADER_HEIGHT;
+  def.outputs.forEach((p, j) => {
+    const y = HEADER_HEIGHT + (bandHeight * (j + 1)) / (def.outputs.length + 1);
+    ports[p.id] = { id: p.id, x: width, y, terminal: 'start', kind: p.kind };
+  });
 
-  const hasScope = def.category === 'output' || def.outputs.some((p) => p.kind === 'audio');
-  const height =
-    HEADER_HEIGHT +
-    (rows ? rows * PORT_ROW_HEIGHT + PORTS_PADDING * 2 : 0) +
-    (body?.height ?? 0) +
-    (params ? params * PARAM_ROW_HEIGHT + PARAMS_PADDING * 2 : 0) +
-    (hasScope ? SCOPE_HEIGHT : 0);
-
-  return { width, height, ports, body: body?.body ?? null, hasScope };
+  return { width, height, rows, ports, band: { kind: band.kind, x: KNOB_COLUMN, y: HEADER_HEIGHT, width: bandWidth, height: bandHeight } };
 }

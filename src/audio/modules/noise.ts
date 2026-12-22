@@ -25,6 +25,7 @@ export const noise: ModuleDefinition = {
 
     return {
       inputs: {},
+      audioParams: { level: out.gain },
       outputs: { out },
       setParam(id, value) {
         if (id === 'color') gen.port.postMessage({ color: value });

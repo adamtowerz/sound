@@ -9,8 +9,10 @@
  * - `note`: discrete note events (note on/off), the seed of the
  *   sequencing layer. Keyboards and sequencers emit these; oscillators and
  *   envelopes consume them.
+ * - `trigger`: instantaneous timing events (clock ticks, resets, end of a
+ *   loop). Clocks emit these; sequencers step on them.
  */
-export type PortKind = 'audio' | 'note';
+export type PortKind = 'audio' | 'note' | 'trigger';
 
 export interface PortSpec {
   id: string;
@@ -18,6 +20,19 @@ export interface PortSpec {
   kind: PortKind;
   /** Audio inputs that modulate a parameter rather than carry sound. */
   modulation?: boolean;
+  /**
+   * The parameter set by this input's knob. An input and its parameter are
+   * drawn as one row: the knob is the manual setting, and a patched cable acts
+   * on top of it.
+   */
+  param?: string;
+  /** For modulation inputs: the parameter scaling how far the cable moves `param`. */
+  depthParam?: string;
+  /**
+   * Units of `depthParam`: `param` (default) means the parameter's own units,
+   * e.g. Hz of cutoff swing; `range` means a fraction of its min–max range.
+   */
+  depthUnit?: 'param' | 'range';
 }
 
 export interface NumberParamSpec {
@@ -30,6 +45,8 @@ export interface NumberParamSpec {
   /** `log` for perceptual quantities such as frequency and time. */
   scale?: 'linear' | 'log';
   unit?: string;
+  /** Whole numbers only, e.g. a count of steps. */
+  integer?: boolean;
 }
 
 export interface EnumParamSpec {
@@ -59,6 +76,21 @@ export type NoteEvent =
   | { type: 'noteOn'; note: number; velocity: number; time: number }
   | { type: 'noteOff'; note: number; time: number };
 
+/**
+ * What travels on `trigger` wires: ticks (`trigger`), and resets, which
+ * share the cable so one wire from a Clock carries both "step" and "start
+ * over". A reset isn't a tick; it comes just before the tick it lines up with.
+ * `stop` says no more ticks are coming for now (the Clock stopped, or an
+ * Arranger or Valve is sending them elsewhere), so held notes can be let go.
+ */
+export interface TriggerEvent {
+  type: 'trigger' | 'reset' | 'stop';
+  time: number;
+}
+
+/** What travels along `note` and `trigger` wires. Times are AudioContext seconds. */
+export type ModuleEvent = NoteEvent | TriggerEvent;
+
 /** A live module: the Web Audio nodes behind one node on the canvas. */
 export interface ModuleInstance {
   /** Audio inputs, keyed by port id. */
@@ -66,26 +98,38 @@ export interface ModuleInstance {
   /** Audio outputs, keyed by port id. */
   outputs: Record<string, AudioNode>;
   setParam(id: string, value: ParamValue): void;
-  /** Receives events arriving on `note` inputs. */
-  onEvent?(port: string, event: NoteEvent): void;
+  /** Receives events arriving on `note` and `trigger` inputs. */
+  onEvent?(port: string, event: ModuleEvent): void;
+  /** Told which inputs have a wire attached, whenever that changes. */
+  setPatched?(inputs: ReadonlySet<string>): void;
   /** Transient commands from the UI that aren't saved, e.g. play/stop. */
   command?(name: string): void;
   /** Live state for the UI to display, e.g. the current step. */
   getStatus?(): ModuleStatus;
+  /**
+   * AudioParams behind number parameters, by parameter id. Patched parameter
+   * inputs connect straight into these; parameters without one are modulated
+   * at control rate through setParam instead.
+   */
+  audioParams?: Record<string, AudioParam>;
+  /** Magnitude response at the given frequencies, for modules that filter. */
+  getResponse?(frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): void;
   dispose(): void;
 }
 
 export interface ModuleStatus {
   playing?: boolean;
   step?: number;
+  /** Live values of parameters driven from outside, e.g. frequency set by notes. */
+  values?: Record<string, number>;
 }
 
 export interface ModuleContext {
   ctx: AudioContext;
   /** Where the Output module sends its signal. */
   destination: AudioNode;
-  /** Sends an event out of one of this module's `note` outputs. */
-  emit(port: string, event: NoteEvent): void;
+  /** Sends an event out of one of this module's `note` or `trigger` outputs. */
+  emit(port: string, event: ModuleEvent): void;
 }
 
 export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output';

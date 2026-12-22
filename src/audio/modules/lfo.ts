@@ -22,6 +22,7 @@ export const lfo: ModuleDefinition = {
 
     return {
       inputs: {},
+      audioParams: { rate: osc.frequency, depth: out.gain },
       outputs: { out },
       setParam(id, value) {
         switch (id) {

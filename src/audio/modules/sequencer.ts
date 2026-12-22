@@ -1,62 +1,89 @@
-import { parsePattern, STEPS } from '../pattern';
+import { parseNotes, STEPS } from '../pattern';
 import type { ModuleDefinition } from '../types';
 import { num } from '../util';
 
-/** How far ahead notes are scheduled, and how often the scheduler wakes up. */
-const LOOKAHEAD = 0.12;
-const INTERVAL_MS = 25;
-
 /**
- * A 16-step monophonic sequencer playing sixteenth notes.
+ * A 16-step sequencer: one pattern, played one step per tick on CLK, at the
+ * tick's exact time (a Rate in front of CLK changes how fast that is). Each
+ * step starts a note, a chord, or nothing, and each note lasts one or more
+ * steps, sounding for GATE of its last one. It has no clock of its own, so whatever feeds CLK decides when (and
+ * whether) it plays: a Clock directly, or an Arranger that routes ticks to
+ * one sequencer at a time. Without ticks it simply waits where it is.
+ * A reset, arriving on CLK with the ticks or on RESET from anywhere, goes back
+ * to the first step. END fires each time the loop comes round.
  *
- * Timers on the main thread are imprecise, so notes aren't played "now":
- * a timer wakes every 25 ms and emits every note due in the next 120 ms with
- * its exact AudioContext time, and receiving modules schedule against that.
+ * Notes end by counting ticks, not by a time worked out when they start: that
+ * keeps them right through tempo changes, and sends every event in time order,
+ * which receivers rely on. A reset or stop lets go of whatever is held.
  */
 export const sequencer: ModuleDefinition = {
   type: 'sequencer',
   label: 'Sequencer',
   category: 'control',
-  description: 'A 16-step melody sequencer. Click the grid to place notes; press play.',
-  inputs: [],
-  outputs: [{ id: 'notes', label: 'Notes', kind: 'note' }],
+  description: 'A 16-step sequencer, stepped by ticks on CLK. Click the grid to place notes; drag a note’s right edge to hold it for longer, and stack several in a step for a chord.',
+  inputs: [
+    { id: 'clock', label: 'Clk', kind: 'trigger' },
+    { id: 'reset', label: 'Reset', kind: 'trigger' },
+  ],
+  outputs: [
+    { id: 'notes', label: 'Notes', kind: 'note' },
+    { id: 'end', label: 'End', kind: 'trigger' },
+  ],
   params: [
-    { id: 'pattern', type: 'data', default: '0,,7,,12,10,7,,5,,3,,7,5,3,' },
-    { id: 'tempo', label: 'Tempo', type: 'number', min: 40, max: 240, default: 120, unit: 'bpm' },
+    { id: 'pattern', type: 'data', default: '0+3+7,,7,,12,10,7,,5+8+12,,3,,7,5,3,' },
     { id: 'gate', label: 'Gate', type: 'number', min: 0.05, max: 1, default: 0.5 },
     { id: 'octave', label: 'Octave', type: 'enum', options: ['1', '2', '3', '4', '5', '6'], default: '3' },
   ],
   create({ ctx, emit }, initial) {
     const p = { ...initial };
-    let pattern = parsePattern(String(p.pattern));
-    let playing = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
-    let nextStep = 0;
-    let nextTime = 0;
-    /** Recently scheduled steps, so the UI can show which one is sounding. */
-    const scheduled: { step: number; time: number }[] = [];
+    let pattern = parseNotes(String(p.pattern));
+    /** Steps since the last reset. */
+    let ticks = 0;
+    let lastTick: number | null = null;
+    /** Seconds between clock ticks, measured; and the last gap seen, used or not. */
+    let period = 0.125;
+    let lastGap = 0;
+    /** Notes sounding: the note sent, where it is in the pattern, and how many steps it has played. */
+    let held: { note: number; step: number; pitch: number; age: number }[] = [];
+    /** Whether a step has played since the last reset, so END only fires on a wrap. */
+    let looped = false;
+    /** Recently played steps, so the UI can show which one is sounding. */
+    const played: { step: number; time: number }[] = [];
 
-    const stepDuration = () => 60 / num(p.tempo) / 4;
+    // Ticks arrive a little ahead of time; missing a couple means nothing is feeding CLK now.
+    const running = () => lastTick !== null && ctx.currentTime - lastTick < period * 2 + 0.05;
 
-    const schedule = () => {
-      while (nextTime < ctx.currentTime + LOOKAHEAD) {
-        const offset = pattern[nextStep];
-        if (offset !== null) {
-          const note = 12 * (num(p.octave) + 1) + offset;
-          emit('notes', { type: 'noteOn', note, velocity: 1, time: nextTime });
-          emit('notes', { type: 'noteOff', note, time: nextTime + stepDuration() * num(p.gate) });
-        }
-        scheduled.push({ step: nextStep, time: nextTime });
-        if (scheduled.length > 8) scheduled.shift();
-        nextTime += stepDuration();
-        nextStep = (nextStep + 1) % STEPS;
-      }
+    /** Ends the held notes that match (all of them, by default). */
+    const release = (time: number, which: (h: (typeof held)[number]) => boolean = () => true) => {
+      const ending = held.filter(which);
+      held = held.filter((h) => !ending.includes(h));
+      for (const { note } of ending) emit('notes', { type: 'noteOff', note, time });
     };
 
-    const stop = () => {
-      clearInterval(timer);
-      playing = false;
-      scheduled.length = 0;
+    const onClock = (time: number) => {
+      // Ticks can pause (an Arranger routing them elsewhere); keep the last real
+      // period then. A long gap that repeats is a slow clock, not a pause.
+      if (lastTick !== null && time > lastTick) {
+        const gap = time - lastTick;
+        if (gap < 1 || Math.abs(gap - lastGap) < gap * 0.1) period = gap;
+        lastGap = gap;
+      }
+      lastTick = time;
+      const step = ticks++ % STEPS;
+      if (step === 0 && looped) emit('end', { type: 'trigger', time });
+      looped = true;
+      const starting = pattern[step].map(({ pitch }) => ({ note: 12 * (num(p.octave) + 1) + pitch, step, pitch, age: 0 }));
+      // Lengths are read from the pattern as it is now, so edits to a sounding note take effect.
+      const length = (h: (typeof held)[number]) => pattern[h.step].find((n) => n.pitch === h.pitch)?.length ?? 0;
+      for (const h of held) h.age++;
+      // Shortened, erased, or about to be played again: end now.
+      release(time, (h) => h.age >= length(h) || starting.some((s) => s.note === h.note));
+      // All of a chord's note-ons before any note-off, so receivers see the whole chord.
+      for (const { note } of starting) emit('notes', { type: 'noteOn', note, velocity: 1, time });
+      held.push(...starting);
+      release(time + period * num(p.gate), (h) => h.age === length(h) - 1);
+      played.push({ step, time });
+      if (played.length > 8) played.shift();
     };
 
     return {
@@ -64,25 +91,31 @@ export const sequencer: ModuleDefinition = {
       outputs: {},
       setParam(id, value) {
         p[id] = value;
-        if (id === 'pattern') pattern = parsePattern(String(value));
+        if (id === 'pattern') pattern = parseNotes(String(value));
       },
-      command(name) {
-        if (name === 'play' && !playing) {
-          playing = true;
-          nextStep = 0;
-          nextTime = ctx.currentTime + 0.05;
-          schedule();
-          timer = setInterval(schedule, INTERVAL_MS);
-        } else if (name === 'stop') {
-          stop();
+      onEvent(port, event) {
+        if (event.type !== 'trigger' && event.type !== 'reset') {
+          if (port === 'clock' && event.type === 'stop') release(event.time);
+          return;
         }
+        if (port === 'clock' && event.type === 'trigger') onClock(event.time);
+        else if (port === 'clock' || port === 'reset') {
+          // A reset on CLK, or any trigger on RESET (e.g. another sequencer's END).
+          release(event.time);
+          ticks = 0;
+          looped = false;
+        }
+      },
+      setPatched(inputs) {
+        // Unplugged mid-note: no tick or stop is coming to end it.
+        if (!inputs.has('clock')) release(ctx.currentTime);
       },
       getStatus() {
         const now = ctx.currentTime;
-        const current = scheduled.findLast((s) => s.time <= now);
-        return { playing, step: playing ? current?.step : undefined };
+        const current = running() ? played.findLast((s) => s.time <= now) : undefined;
+        return { playing: running(), step: current?.step };
       },
-      dispose: stop,
+      dispose() {},
     };
   },
 };
