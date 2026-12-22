@@ -2,12 +2,16 @@ import { createShapeId, type Editor, type TLShapeId } from 'tldraw';
 import { getModule } from '../audio/modules';
 import type { ParamValues } from '../audio/types';
 import { defaultParams } from '../audio/util';
+import type { ClipAxis } from './cable';
+import { createClip } from './clips';
 import { getNextWireIndex } from './keepWiresAtBottom';
 import { bindWire } from './WireBindingUtil';
 
 interface Builder {
   module(name: string, type: string, x: number, y: number, params?: ParamValues): void;
   wire(from: string, fromPort: string, to: string, toPort: string): void;
+  /** Clips wires together, each given as [from, to, toPort]. */
+  clip(x: number, y: number, axis: ClipAxis, wires: [string, string, string][], label?: string): void;
 }
 
 /** A ready-made patch, built from the same modules and wires you'd place by hand. */
@@ -68,7 +72,7 @@ const supersawSong: Patch = {
   id: 'supersaw-song',
   label: 'Supersaw song',
   description: 'Thick saw chords pumping around a kick, with bass, a lead and a hat, in a big reverb. 128 bpm.',
-  build({ module, wire }) {
+  build({ module, wire, clip }) {
     module('clock', 'clock', 0, 760, { tempo: 128 });
     module('arr', 'arranger', 330, 760, { sequence: '0,0+2,0+1+2+3,0+1+2+3,0+2,0+1+3,0+1+2+3,0+1+2+3', stepLength: 64 });
 
@@ -84,6 +88,7 @@ const supersawSong: Patch = {
       wire('chords', 'notes', saw, 'pitch');
       wire(saw, 'out', 'chordFilter', 'in');
     });
+    clip(2570, -51, 'horizontal', [1, 2, 3, 4].map((n) => [`saw${n}`, 'chordFilter', 'in']), 'Supersaw');
     module('chordEnv', 'envelope', 2360, 240, { attack: 0.02, decay: 0.4, sustain: 0.8, release: 0.6 });
     module('sweep', 'lfo', 2360, 20, { rate: 0.03, depth: 0.4 });
     module('chordFilter', 'filter', 2690, -100, { cutoff: 1500, resonance: 1, modDepth: 2000 });
@@ -178,13 +183,15 @@ export function addPatch(editor: Editor, patch: Patch) {
   const ids = new Map<string, TLShapeId>();
   const modules: Parameters<Builder['module']>[] = [];
   const wires: Parameters<Builder['wire']>[] = [];
-  patch.build({ module: (...m) => modules.push(m), wire: (...w) => wires.push(w) });
+  const clips: Parameters<Builder['clip']>[] = [];
+  patch.build({ module: (...m) => modules.push(m), wire: (...w) => wires.push(w), clip: (...c) => clips.push(c) });
 
   const left = Math.min(...modules.map((m) => m[2]));
   const top = Math.min(...modules.map((m) => m[3]));
   const dx = existing ? existing.minX - left : 0;
   const dy = existing ? existing.maxY + GAP - top : 0;
 
+  const wireIds = new Map<string, TLShapeId>();
   editor.run(() => {
     for (const [name, type, x, y, params] of modules) {
       const id = createShapeId();
@@ -204,6 +211,11 @@ export function addPatch(editor: Editor, patch: Patch) {
       editor.createShape({ id, type: 'wire', index: getNextWireIndex(editor) });
       bindWire(editor, id, ids.get(from)!, { portId: fromPort, terminal: 'start' });
       bindWire(editor, id, ids.get(to)!, { portId: toPort, terminal: 'end' });
+      wireIds.set(`${from} ${to} ${toPort}`, id);
+    }
+    for (const [x, y, axis, held, label] of clips) {
+      const id = createClip(editor, held.map((w) => wireIds.get(w.join(' '))!), { x: x + dx, y: y + dy }, axis);
+      if (label) editor.updateShape({ id, type: 'clip', props: { label } });
     }
     // Nothing selected: one selected module would be soloed.
     editor.selectNone();

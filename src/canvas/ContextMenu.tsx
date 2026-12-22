@@ -1,6 +1,7 @@
 import {
   DefaultContextMenu,
   DefaultContextMenuContent,
+  TldrawUiMenuActionItem,
   TldrawUiMenuGroup,
   TldrawUiMenuItem,
   useEditor,
@@ -10,6 +11,8 @@ import {
 import { getModule } from '../audio/modules';
 import { formatPattern, STEPS } from '../audio/pattern';
 import type { ParamValues } from '../audio/types';
+import { renameClip, selectClipCables, selectedClips, selectedWires } from './clipActions';
+import { getWireClips } from './clips';
 import type { ModuleShape } from './ModuleShapeUtil';
 
 interface ModuleAction {
@@ -49,8 +52,27 @@ export function ContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
       {module && <ModuleMenuGroup module={module} />}
+      <CableMenuGroup />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
+  );
+}
+
+/** Commands for selected cables and clips. */
+function CableMenuGroup() {
+  const editor = useEditor();
+  const wires = useValue('wires', () => selectedWires(editor).length, [editor]);
+  const clipped = useValue('clipped', () => selectedWires(editor).some((id) => getWireClips(editor, id).length > 0), [editor]);
+  const clips = useValue('clips', () => selectedClips(editor).length, [editor]);
+  if (!wires && !clips) return null;
+  return (
+    <TldrawUiMenuGroup id="cables">
+      {wires > 0 && <TldrawUiMenuActionItem actionId="clip-cables" />}
+      {clipped && <TldrawUiMenuActionItem actionId="unclip-cables" />}
+      {clips > 0 && <TldrawUiMenuActionItem actionId="turn-clip" />}
+      {clips === 1 && <TldrawUiMenuItem id="rename-clip" label="Rename clip" onSelect={() => renameClip(editor)} />}
+      {clips > 0 && <TldrawUiMenuItem id="select-cables" label="Select its cables" onSelect={() => selectClipCables(editor)} />}
+    </TldrawUiMenuGroup>
   );
 }
 
