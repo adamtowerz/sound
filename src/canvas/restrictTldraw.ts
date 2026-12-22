@@ -1,7 +1,8 @@
 import type { Editor, TLUiOverrides } from 'tldraw';
+import { clipSelection, turnClips, unclipSelection } from './clipActions';
 
 /**
- * The canvas is for modules and wires only, so tldraw's drawing tools, shape
+ * The canvas is for modules, wires and clips only, so tldraw's drawing tools, shape
  * styling and media features are switched off. Keyboard shortcuts go with the
  * tools and actions removed here.
  */
@@ -30,8 +31,17 @@ export const overrides: TLUiOverrides = {
     for (const id of Object.keys(tools)) if (!KEPT_TOOLS.has(id)) delete tools[id];
     return tools;
   },
-  actions(_editor, actions) {
+  actions(editor, actions) {
     for (const id of REMOVED_ACTIONS) delete actions[id];
+    actions['clip-cables'] = {
+      id: 'clip-cables',
+      label: 'Clip cables',
+      kbd: 'c',
+      // The key clips where you're pointing; the menu is wherever you opened it.
+      onSelect: (source) => clipSelection(editor, source === 'kbd' ? editor.inputs.getCurrentPagePoint() : undefined),
+    };
+    actions['unclip-cables'] = { id: 'unclip-cables', label: 'Unclip cables', kbd: 'shift+c', onSelect: () => unclipSelection(editor) };
+    actions['turn-clip'] = { id: 'turn-clip', label: 'Turn clip', kbd: 'r', onSelect: () => turnClips(editor) };
     return actions;
   },
 };

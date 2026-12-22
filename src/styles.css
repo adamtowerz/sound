@@ -509,6 +509,87 @@ body,
   stroke: var(--selection);
 }
 
+/* Clips: a bracket holding a bundle of cables. Placed around its centre (see ClipShapeUtil). */
+.clip {
+  font-family: var(--label-font);
+}
+
+.clip-body {
+  position: absolute;
+  background: #2a3038;
+  border: 1px solid #525c68;
+  border-radius: 2px;
+}
+
+/* The spine: a line across the cables it's holding. */
+.clip-body::after {
+  content: '';
+  position: absolute;
+  background: #525c68;
+}
+
+.clip.horizontal .clip-body::after {
+  inset: 1px calc(50% - 0.5px);
+}
+
+.clip.vertical .clip-body::after {
+  inset: calc(50% - 0.5px) 1px;
+}
+
+.clip.selected .clip-body,
+.clip.target .clip-body {
+  border-color: var(--selection);
+}
+
+.clip.target .clip-body {
+  box-shadow: 0 0 0 3px rgb(74 168 255 / 0.25);
+}
+
+.clip-label {
+  position: absolute;
+  padding: 1px 4px;
+  font: 600 10px/12px var(--label-font);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--text);
+  background: rgb(20 23 27 / 0.9);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.clip.selected .clip-label {
+  color: var(--selection);
+}
+
+.clip-name {
+  color: var(--bright);
+  border-color: var(--selection);
+  outline: none;
+  text-align: center;
+  pointer-events: all;
+}
+
+/* What each cable joins, and what it's carrying. */
+.clip-scope {
+  position: absolute;
+  padding: 5px 7px;
+  background: rgb(20 23 27 / 0.95);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.clip-strand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 16px;
+  font: 600 10px var(--label-font);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: var(--text);
+}
+
 /* Keyboard */
 .keyboard {
   position: relative;

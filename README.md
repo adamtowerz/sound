@@ -31,6 +31,12 @@ passed to `<Tldraw licenseKey=…>`.
   on the right edge, inputs on the left). Plug shapes tell signal types apart:
   ● audio, ○ modulation, ■ notes. Only matching kinds connect. Drag a wire's
   end to move it, or off a socket to remove it.
+- **Clip** cables together to route them as one: select them and press `C`
+  over the spot (one cable is fine too, to steer it round something). Drag the
+  clip to move the run; drag another cable by its middle onto it to add it; a
+  run can go through several clips. `R` turns a clip, double-click names it,
+  `⇧C` takes the selected cables out. Selecting a clip lights up its cables, and
+  hovering shows what each one carries. Deleting a clip leaves its cables.
 - **Right-click a module** for its own commands, above tldraw's usual ones:
   Clear pattern (Sequencer), Clear song (Arranger), and Reset knobs (every
   module; a pattern or song is kept).
@@ -81,13 +87,22 @@ passed to `<Tldraw licenseKey=…>`.
   over the last few seconds against the threshold, with the part being turned
   down highlighted; below, the curve with the signal's live position, and the
   settings in words. Makeup gain: an Amp after it.
+- **Limit** with the Limiter: nothing gets out above CEILING. It hears peaks
+  LOOK-AHEAD early (and runs that much late), so it eases down before they
+  arrive, and comes back up over RELEASE. To make something louder, turn it up
+  with an Amp before it. Highlighted in its band: what it's taking off.
+- **Split into bands** with the Crossover: LOW, MID and HIGH, divided at two
+  frequencies. Patched back into one input, untouched bands add up to the sound
+  that went in. For multiband compression put a Compressor on each: the
+  *Multiband compressor* patch is that, with makeup gain and a Limiter.
 - **Add space** with the Reverb: SIZE is how big the room is (tiny rings like a
   pipe), DECAY how long the tail takes to fade by 60 dB, DAMP the frequency
   above which it fades sooner. Its output is stereo. Its band shows how a click
   would fade, lows and highs separately.
 - **Start from a patch** in the palette: *First song* (what a new document
   opens with) or *Supersaw song* (saw chords pumping around a kick, bass, lead,
-  hat, reverb). It's added below whatever's on the canvas; press Play on its
+  hat, reverb), or *Multiband compressor*, a part to patch into your own.
+  It's added below whatever's on the canvas; press Play on its
   Clock.
 - **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
   a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
@@ -120,6 +135,9 @@ src/
     WireShapeUtil   A `wire` shape: bezier between two ports, draggable ends
     WireBindingUtil Binds each wire end to a port on a module
     PointingPort    Select-tool state for dragging a new wire out of a port
+    ClipShapeUtil   A `clip` shape: holds a bundle of wires at a fixed pitch
+    clips.ts        Which wires run through which clips, and their routes
+    cable.ts        Cable geometry: paths and clip slots (pure, unit tested)
     patches.ts      Ready-made patches, and adding one to the canvas
     layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
     connections.ts  What's plugged into a module, for its sockets, knobs and jacks

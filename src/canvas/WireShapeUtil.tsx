@@ -2,10 +2,10 @@
 import {
   CubicBezier2d,
   Mat,
+  Polyline2d,
   SVGContainer,
   ShapeUtil,
   Vec,
-  clamp,
   useEditor,
   useValue,
   vecModelValidator,
@@ -16,18 +16,19 @@ import {
   type TLHandleDragInfo,
   type TLShape,
   type TLShapeId,
-  type VecLike,
   type VecModel,
 } from 'tldraw';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { engine } from '../audio/engine';
 import { getModule } from '../audio/modules';
 import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, latest, levels, meterUnit } from '../ui/signal';
+import { cablePath, pointOn, type Segment } from './cable';
+import { addToClip, getClipAt, getWireCasing, getWireSegments, isWireLit, pulledWire } from './clips';
 import type { Terminal } from './layout';
 import { plugType } from './Port';
 import { getPortAtPoint, getWireKind, updatePortState } from './ports';
-import { bindWire, getBindingPagePoint, getWireBindings, unbindWire } from './WireBindingUtil';
+import { bindWire, getWireBindings, unbindWire } from './WireBindingUtil';
 
 declare module 'tldraw' {
   export interface TLGlobalShapePropsMap {
@@ -79,13 +80,19 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
   }
 
   getGeometry(wire: WireShape) {
-    const { start, end } = getWireTerminals(this.editor, wire);
-    const [cp1, cp2] = getControlPoints(start, end);
-    return new CubicBezier2d({ start: Vec.From(start), cp1, cp2, end: Vec.From(end) });
+    const segments = getLocalSegments(this.editor, wire);
+    if (segments.length === 1) {
+      const [start, cp1, cp2, end] = segments[0].map(Vec.From);
+      return new CubicBezier2d({ start, cp1, cp2, end });
+    }
+    const points = segments.flatMap((s, i) => Array.from({ length: i ? 12 : 13 }, (_, k) => Vec.From(pointOn(s, (i ? k + 1 : k) / 12))));
+    return new Polyline2d({ points });
   }
 
   override getHandles(wire: WireShape): TLHandle[] {
-    const { start, end } = getWireTerminals(this.editor, wire);
+    const segments = getLocalSegments(this.editor, wire);
+    const start = segments[0][0];
+    const end = segments[segments.length - 1][3];
     return [
       { id: 'start', type: 'vertex', index: 'a0' as IndexKey, x: start.x, y: start.y },
       { id: 'end', type: 'vertex', index: 'a1' as IndexKey, x: end.x, y: end.y },
@@ -124,13 +131,32 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
     updatePortState(this.editor, { hinting: null, eligible: null });
   }
 
+  // Dragging a cable by its middle pulls it towards the pointer, to drop it on
+  // a clip. The shape itself stays where it is: its ends are held by its ports.
+  override onTranslate(initial: WireShape) {
+    if (this.editor.getOnlySelectedShapeId() !== initial.id) return;
+    const { x, y } = this.editor.inputs.getCurrentPagePoint();
+    const clip = getClipAt(this.editor, { x, y });
+    pulledWire.set(this.editor, { wireId: initial.id, point: { x, y }, clipId: clip?.id ?? null });
+    return { id: initial.id, type: 'wire' as const, x: initial.x, y: initial.y };
+  }
+
+  override onTranslateEnd(initial: WireShape) {
+    const pull = pulledWire.get(this.editor);
+    pulledWire.set(this.editor, null);
+    if (pull?.wireId === initial.id && pull.clipId) addToClip(this.editor, pull.clipId, [initial.id]);
+  }
+
+  override onTranslateCancel() {
+    pulledWire.set(this.editor, null);
+  }
+
   component(wire: WireShape) {
     return <Wire wire={wire} />;
   }
 
   getIndicatorPath(wire: WireShape) {
-    const { start, end } = getWireTerminals(this.editor, wire);
-    return new Path2D(getWirePath(start, end));
+    return new Path2D(cablePath(getLocalSegments(this.editor, wire)));
   }
 }
 
@@ -141,33 +167,39 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
  */
 function Wire({ wire }: { wire: WireShape }) {
   const editor = useEditor();
-  const { start, end } = useValue('wire terminals', () => getWireTerminals(editor, wire), [editor, wire]);
+  const d = useValue('wire path', () => cablePath(getLocalSegments(editor, wire)), [editor, wire]);
+  const casing = useValue('wire casing', () => getWireCasing(editor, wire.id), [editor, wire.id]);
   const style = useValue('wire style', () => getWireStyle(editor, wire.id), [editor, wire.id]);
-  const selected = useValue('wire selected', () => editor.getSelectedShapeIds().includes(wire.id), [editor, wire.id]);
+  const selected = useValue('wire selected', () => isWireLit(editor, wire.id), [editor, wire.id]);
   const core = useRef<SVGPathElement>(null);
 
   const shown = useRef('');
+  // While selected, the stylesheet's colour applies rather than the level's.
+  useLayoutEffect(() => {
+    if (!selected) return;
+    core.current?.style.removeProperty('stroke');
+    shown.current = '';
+  }, [selected]);
 
   useFrame(wire.id, (_, settle) => {
     if (!settle || !core.current) return;
-    const analyser = style.source ? engine.getAnalyser(style.source) : null;
+    const analyser = style.source ? engine.getAnalyser(style.source, style.port) : null;
     const level = !analyser ? 0 : style.type === 'audio' ? meterUnit(levels(analyser).rms) : Math.min(1, Math.abs(latest(analyser)));
     const color = activityColor(COLORS.cable, COLORS.cableHot, 0.15 + level * 0.85);
     // Repainting a cable repaints everything within its reach, so only when it's changed.
     if (color !== shown.current) core.current.style.stroke = shown.current = color;
   }, { active: style.type !== 'gate' && !selected });
 
-  const d = getWirePath(start, end);
   return (
     <SVGContainer className={`wire plug-${style.type} ${selected ? 'selected' : ''}`}>
-      <path className="wire-casing" d={d} />
+      <path className="wire-casing" d={casing} transform={`translate(${-wire.x} ${-wire.y})`} />
       <path className="wire-core" d={d} ref={core} />
     </SVGContainer>
   );
 }
 
-/** Signal type (as drawn) and the module feeding the wire. */
-function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId } {
+/** Signal type (as drawn), and the module and port feeding the wire. */
+function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId; port?: string } {
   const { start, end } = getWireBindings(editor, wire);
   const kind = getWireKind(editor, wire);
   let type: 'audio' | 'cv' | 'gate' = kind === 'audio' ? 'audio' : 'gate';
@@ -176,29 +208,11 @@ function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' |
     const port = getModule(target.props.moduleType)?.inputs.find((p) => p.id === end.props.portId);
     if (port) type = plugType(port);
   }
-  return { type, source: start?.toId };
+  return { type, source: start?.toId, port: start?.props.portId };
 }
 
-/** Horizontal-tangent bezier, so wires leave outputs rightwards and enter inputs from the left. */
-function getControlPoints(start: VecLike, end: VecLike): [Vec, Vec] {
-  const dx = end.x - start.x;
-  const reach = Math.max(30, dx > 0 ? dx / 3 : clamp(Math.abs(dx) + 30, 0, 120));
-  return [new Vec(start.x + reach, start.y), new Vec(end.x - reach, end.y)];
-}
-
-function getWirePath(start: VecLike, end: VecLike) {
-  const [cp1, cp2] = getControlPoints(start, end);
-  return `M ${start.x} ${start.y} C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${end.x} ${end.y}`;
-}
-
-/** The wire's ends in its own space: from bindings when attached, else from props. */
-function getWireTerminals(editor: Editor, wire: WireShape) {
-  const bindings = getWireBindings(editor, wire.id);
+/** The wire's path in its own space. */
+function getLocalSegments(editor: Editor, wire: WireShape): Segment[] {
   const toShape = Mat.Inverse(editor.getShapePageTransform(wire));
-  const resolve = (terminal: Terminal) => {
-    const b = bindings[terminal];
-    const page = b && getBindingPagePoint(editor, b);
-    return page ? Mat.applyToPoint(toShape, page) : wire.props[terminal];
-  };
-  return { start: resolve('start'), end: resolve('end') };
+  return getWireSegments(editor, wire.id).map((s) => s.map((p) => Mat.applyToPoint(toShape, p).toJson()) as Segment);
 }

@@ -97,6 +97,8 @@ export interface ModuleInstance {
   inputs: Record<string, AudioNode>;
   /** Audio outputs, keyed by port id. */
   outputs: Record<string, AudioNode>;
+  /** What the module's meters and solo listen to; its first audio output unless given. */
+  monitor?: AudioNode;
   setParam(id: string, value: ParamValue): void;
   /** Receives events arriving on `note` and `trigger` inputs. */
   onEvent?(port: string, event: ModuleEvent): void;
@@ -112,8 +114,6 @@ export interface ModuleInstance {
    * at control rate through setParam instead.
    */
   audioParams?: Record<string, AudioParam>;
-  /** Magnitude response at the given frequencies, for modules that filter. */
-  getResponse?(frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): void;
   dispose(): void;
 }
 

@@ -31,7 +31,7 @@ describe('compressor', () => {
   it('settles at the curve: 12 dB over at 4:1 is turned down 9 dB', () => {
     const c = new CompressorCore(SR);
     const out = new Float32Array(SR);
-    c.process(dc(-8, SR), out, params());
+    c.process([dc(-8, SR)], [out], params());
     expect(c.reduction).toBeCloseTo(9, 1);
     expect(toDb(out[SR - 1])).toBeCloseTo(-17, 1);
   });
@@ -40,12 +40,12 @@ describe('compressor', () => {
     const c = new CompressorCore(SR);
     const attack = 0.01;
     const n = Math.round(attack * SR);
-    c.process(dc(-8, n), new Float32Array(n), params({ attack }));
+    c.process([dc(-8, n)], [new Float32Array(n)], params({ attack }));
     expect(c.reduction / 9).toBeCloseTo(1 - Math.exp(-1), 1);
-    c.process(dc(-8, SR), new Float32Array(SR), params({ attack }));
+    c.process([dc(-8, SR)], [new Float32Array(SR)], params({ attack }));
     const release = 0.1;
     const m = Math.round(release * SR);
-    c.process(dc(-60, m), new Float32Array(m), params({ release }));
+    c.process([dc(-60, m)], [new Float32Array(m)], params({ release }));
     expect(c.reduction / 9).toBeCloseTo(Math.exp(-1), 1);
   });
 
@@ -54,9 +54,17 @@ describe('compressor', () => {
     const out = new Float32Array(SR);
     const gr = new Float32Array(SR);
     // A quiet input, a loud sidechain: the input gets ducked.
-    c.process(dc(-40, SR), out, params(), dc(0, SR), gr);
+    c.process([dc(-40, SR)], [out], params(), [dc(0, SR)], gr);
     expect(toDb(out[SR - 1])).toBeCloseTo(-40 - 15, 0);
     expect(gr[SR - 1]).toBeCloseTo(1 - 10 ** (-15 / 20), 2);
+  });
+
+  it('turns both sides of a stereo signal down together, by the louder one', () => {
+    const c = new CompressorCore(SR);
+    const [left, right] = [new Float32Array(SR), new Float32Array(SR)];
+    c.process([dc(-8, SR), dc(-30, SR)], [left, right], params());
+    expect(toDb(left[SR - 1])).toBeCloseTo(-17, 1);
+    expect(toDb(right[SR - 1])).toBeCloseTo(-39, 1);
   });
 
   it('has four knobs, IN and SIDE first, and every knob patchable', () => {

@@ -38,9 +38,6 @@ export const filter: ModuleDefinition = {
           case 'modDepth': glide(mod.gain, num(value), ctx); break;
         }
       },
-      getResponse(frequencies, magnitude) {
-        biquad.getFrequencyResponse(frequencies, magnitude, new Float32Array(frequencies.length));
-      },
       dispose() {
         biquad.disconnect();
         mod.disconnect();

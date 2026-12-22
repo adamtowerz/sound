@@ -42,19 +42,30 @@ export function drawCompressor(
   /** How many points of history to add; 0 while audio is off. */
   points: number,
 ) {
-  for (let i = 0; i < points; i++) history.push(now);
-  if (history.length > FRAMES) history.splice(0, history.length - FRAMES);
+  remember(history, now, points);
   setFont(g, font);
   const split = Math.round(height * 0.56);
-  drawLevels(g, width, split, now, history);
+  drawLevels(g, width, split, now, history, { max: 0, min: FLOOR, line: 'Threshold' });
   g.fillStyle = COLORS.line;
   g.fillRect(0, split, width, 1);
   drawCurve(g, split + 1, width, height - split - 1, now);
 }
 
-function drawLevels(g: CanvasRenderingContext2D, width: number, height: number, now: CompressorLevels, history: CompressorHistory) {
+/** The Limiter's band: the same picture of level over time, against its ceiling, with room above 0 dB for what it's catching. */
+export function drawLimiter(g: CanvasRenderingContext2D, width: number, height: number, now: CompressorLevels, history: CompressorHistory, points: number) {
+  remember(history, now, points);
+  setFont(g, font);
+  drawLevels(g, width, height, now, history, { max: 12, min: -36, line: 'Ceiling' });
+}
+
+function remember(history: CompressorHistory, now: CompressorLevels, points: number) {
+  for (let i = 0; i < points; i++) history.push(now);
+  if (history.length > FRAMES) history.splice(0, history.length - FRAMES);
+}
+
+function drawLevels(g: CanvasRenderingContext2D, width: number, height: number, now: CompressorLevels, history: CompressorHistory, scale: { max: number; min: number; line: string }) {
   const top = 20;
-  const y = (db: number) => top + (Math.min(1, Math.max(0, db / FLOOR)) * (height - top));
+  const y = (db: number) => top + Math.min(1, Math.max(0, (db - scale.max) / (scale.min - scale.max))) * (height - top);
   const x = (i: number) => ((FRAMES - history.length + i) / (FRAMES - 1)) * width;
   const edge = (key: 'input' | 'output' | 'level') => history.forEach((h, i) => (i ? g.lineTo(x(i), y(h[key])) : g.moveTo(x(i), y(h[key]))));
 
@@ -97,7 +108,7 @@ function drawLevels(g: CanvasRenderingContext2D, width: number, height: number, 
   g.lineTo(width, ty);
   g.stroke();
   g.setLineDash([]);
-  label(g, 'Threshold', 4, ty > top + 12 ? ty - 4 : ty + 10);
+  label(g, scale.line, 4, ty > top + 12 ? ty - 4 : ty + 10);
 
   // Key
   let kx = 6;

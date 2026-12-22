@@ -2,12 +2,16 @@ import { createShapeId, type Editor, type TLShapeId } from 'tldraw';
 import { getModule } from '../audio/modules';
 import type { ParamValues } from '../audio/types';
 import { defaultParams } from '../audio/util';
+import type { ClipAxis } from './cable';
+import { createClip } from './clips';
 import { getNextWireIndex } from './keepWiresAtBottom';
 import { bindWire } from './WireBindingUtil';
 
 interface Builder {
   module(name: string, type: string, x: number, y: number, params?: ParamValues): void;
   wire(from: string, fromPort: string, to: string, toPort: string): void;
+  /** Clips wires together, each given as [from, to, toPort]. */
+  clip(x: number, y: number, axis: ClipAxis, wires: [string, string, string][], label?: string): void;
 }
 
 /** A ready-made patch, built from the same modules and wires you'd place by hand. */
@@ -68,7 +72,7 @@ const supersawSong: Patch = {
   id: 'supersaw-song',
   label: 'Supersaw song',
   description: 'Thick saw chords pumping around a kick, with bass, a lead and a hat, in a big reverb. 128 bpm.',
-  build({ module, wire }) {
+  build({ module, wire, clip }) {
     module('clock', 'clock', 0, 760, { tempo: 128 });
     module('arr', 'arranger', 330, 760, { sequence: '0,0+2,0+1+2+3,0+1+2+3,0+2,0+1+3,0+1+2+3,0+1+2+3', stepLength: 64 });
 
@@ -84,6 +88,7 @@ const supersawSong: Patch = {
       wire('chords', 'notes', saw, 'pitch');
       wire(saw, 'out', 'chordFilter', 'in');
     });
+    clip(2570, -51, 'horizontal', [1, 2, 3, 4].map((n) => [`saw${n}`, 'chordFilter', 'in']), 'Supersaw');
     module('chordEnv', 'envelope', 2360, 240, { attack: 0.02, decay: 0.4, sustain: 0.8, release: 0.6 });
     module('sweep', 'lfo', 2360, 20, { rate: 0.03, depth: 0.4 });
     module('chordFilter', 'filter', 2690, -100, { cutoff: 1500, resonance: 1, modDepth: 2000 });
@@ -163,8 +168,36 @@ const supersawSong: Patch = {
   },
 };
 
+/**
+ * A Crossover with a Compressor and an Amp (its makeup gain) on each band, put
+ * back together into a Limiter. A part to patch into something: sound goes in
+ * at the Crossover and comes out of the Limiter.
+ */
+const multiband: Patch = {
+  id: 'multiband',
+  label: 'Multiband compressor',
+  description: 'Three bands, each with its own compressor and makeup gain, into a limiter. Patch sound into the Crossover and take it from the Limiter.',
+  build({ module, wire }) {
+    module('split', 'crossover', 0, 340);
+    // Lower bands move slower: a fast compressor on bass follows the wave itself and distorts it.
+    const bands: [string, ParamValues][] = [
+      ['low', { threshold: -24, ratio: 4, attack: 0.03, release: 0.25 }],
+      ['mid', { threshold: -24, ratio: 3, attack: 0.01, release: 0.15 }],
+      ['high', { threshold: -30, ratio: 3, attack: 0.003, release: 0.08 }],
+    ];
+    bands.forEach(([band, settings], i) => {
+      module(`${band}Comp`, 'compressor', 380, i * 400, settings);
+      module(`${band}Gain`, 'amp', 760, i * 400 + 90, { level: 1.4 });
+      wire('split', band, `${band}Comp`, 'in');
+      wire(`${band}Comp`, 'out', `${band}Gain`, 'in');
+      wire(`${band}Gain`, 'out', 'limit', 'in');
+    });
+    module('limit', 'limiter', 1140, 440);
+  },
+};
+
 /** The first is what a new document starts with. */
-export const PATCHES: Patch[] = [firstSong, supersawSong];
+export const PATCHES: Patch[] = [firstSong, supersawSong, multiband];
 
 /** Space left between a patch and what's already on the canvas. */
 const GAP = 300;
@@ -178,13 +211,15 @@ export function addPatch(editor: Editor, patch: Patch) {
   const ids = new Map<string, TLShapeId>();
   const modules: Parameters<Builder['module']>[] = [];
   const wires: Parameters<Builder['wire']>[] = [];
-  patch.build({ module: (...m) => modules.push(m), wire: (...w) => wires.push(w) });
+  const clips: Parameters<Builder['clip']>[] = [];
+  patch.build({ module: (...m) => modules.push(m), wire: (...w) => wires.push(w), clip: (...c) => clips.push(c) });
 
   const left = Math.min(...modules.map((m) => m[2]));
   const top = Math.min(...modules.map((m) => m[3]));
   const dx = existing ? existing.minX - left : 0;
   const dy = existing ? existing.maxY + GAP - top : 0;
 
+  const wireIds = new Map<string, TLShapeId>();
   editor.run(() => {
     for (const [name, type, x, y, params] of modules) {
       const id = createShapeId();
@@ -204,9 +239,16 @@ export function addPatch(editor: Editor, patch: Patch) {
       editor.createShape({ id, type: 'wire', index: getNextWireIndex(editor) });
       bindWire(editor, id, ids.get(from)!, { portId: fromPort, terminal: 'start' });
       bindWire(editor, id, ids.get(to)!, { portId: toPort, terminal: 'end' });
+      wireIds.set(`${from} ${to} ${toPort}`, id);
     }
-    // Nothing selected: one selected module would be soloed.
-    editor.selectNone();
+    for (const [x, y, axis, held, label] of clips) {
+      const id = createClip(editor, held.map((w) => wireIds.get(w.join(' '))!), { x: x + dx, y: y + dy }, axis);
+      if (label) editor.updateShape({ id, type: 'clip', props: { label } });
+    }
+    // A part arrives selected, ready to drag to where it's needed; a whole
+    // song doesn't need moving.
+    if (modules.some(([, type]) => type === 'output')) editor.selectNone();
+    else editor.select(...ids.values());
   });
   // A frame later, when the viewport has been measured on first load.
   requestAnimationFrame(() => showModules(editor, [...ids.values()]));

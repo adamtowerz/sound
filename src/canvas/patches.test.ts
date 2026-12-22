@@ -6,6 +6,7 @@ import { PATCHES } from './patches';
 
 describe.each(PATCHES)('patch: $label', (patch) => {
   const boxes: { name: string; x: number; y: number; w: number; h: number }[] = [];
+  const clipped: [string, string, string][] = [];
   const graph: AudioGraph = { nodes: [], edges: [] };
   patch.build({
     module(name, type, x, y, params = {}) {
@@ -15,6 +16,9 @@ describe.each(PATCHES)('patch: $label', (patch) => {
     },
     wire(source, sourceHandle, target, targetHandle) {
       graph.edges.push({ source, sourceHandle, target, targetHandle });
+    },
+    clip(_x, _y, _axis, wires) {
+      clipped.push(...wires);
     },
   });
 
@@ -36,6 +40,10 @@ describe.each(PATCHES)('patch: $label', (patch) => {
 
   it('has only wires that connect', () => {
     expect(validEdges(graph).edges).toHaveLength(graph.edges.length);
+  });
+
+  it('clips only wires it has', () => {
+    for (const [from, to, port] of clipped) expect(graph.edges.some((e) => e.source === from && e.target === to && e.targetHandle === port)).toBe(true);
   });
 
   it('has no overlapping modules', () => {

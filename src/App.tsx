@@ -1,4 +1,6 @@
 import { computed, Tldraw, type Editor, type TLComponents } from 'tldraw';
+import { ClipShapeUtil } from './canvas/ClipShapeUtil';
+import { ClipBindingUtil, tidyClips } from './canvas/clips';
 import { ContextMenu } from './canvas/ContextMenu';
 import { keepWiresAtBottom } from './canvas/keepWiresAtBottom';
 import { ModuleShapeUtil } from './canvas/ModuleShapeUtil';
@@ -12,10 +14,10 @@ import { watchView } from './ui/frames';
 import { AudioToggle, StartOverlay } from './ui/AudioStatus';
 import { Palette } from './ui/Palette';
 
-const shapeUtils = [ModuleShapeUtil, WireShapeUtil];
-const bindingUtils = [WireBindingUtil];
+const shapeUtils = [ModuleShapeUtil, WireShapeUtil, ClipShapeUtil];
+const bindingUtils = [WireBindingUtil, ClipBindingUtil];
 
-// Only modules and wires live on the canvas, so there's no tool toolbar, no
+// Only modules, wires and clips live on the canvas, so there's no tool toolbar, no
 // style panel, and no page menu (see canvas/restrictTldraw.ts).
 const components: TLComponents = {
   SharePanel: AudioToggle,
@@ -50,7 +52,7 @@ function onMount(editor: Editor) {
     editor.clearHistory();
   }
 
-  const cleanups = [keepWiresAtBottom(editor), syncEngine(editor)];
+  const cleanups = [keepWiresAtBottom(editor), tidyClips(editor), syncEngine(editor)];
   if (import.meta.env.DEV) Object.assign(window, { editor });
   return () => cleanups.forEach((c) => c());
 }

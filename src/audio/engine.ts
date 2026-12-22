@@ -15,8 +15,8 @@ export type EngineStatus = 'idle' | 'starting' | 'running' | 'suspended' | 'erro
 interface LiveModule {
   node: GraphNode;
   instance: ModuleInstance;
-  /** Taps the module's first audio output for scopes; created on demand. */
-  analyser?: AnalyserNode;
+  /** Taps for scopes, by output port id ('' is what stands for the module as a whole); created on demand. */
+  analysers: Record<string, AnalyserNode>;
   /** Generic parameter inputs (see patchable.ts), by port id. */
   paramInputs: Record<string, ParamInput>;
 }
@@ -146,7 +146,7 @@ export class AudioEngine {
     if (this.ctx) this.apply();
   }
 
-  /** Solo a node: hear its first audio output instead of the main mix. */
+  /** Solo a node: hear what it produces instead of the main mix. */
   setPreview(nodeId: string | null) {
     if (nodeId === this.previewId) return;
     this.previewId = nodeId;
@@ -189,34 +189,24 @@ export class AudioEngine {
   }
 
   /**
-   * An analyser showing what a module produces: its first audio output, or the
-   * main mix for Output modules. Null before the engine starts.
+   * An analyser showing what a module produces, or what comes out of one of its
+   * ports. Output modules show the main mix. Null before the engine starts.
    */
-  getAnalyser(nodeId: string): AnalyserNode | null {
+  getAnalyser(nodeId: string, portId?: string): AnalyserNode | null {
     const live = this.modules.get(nodeId);
     if (!this.ctx || !live) return null;
     const def = getModule(live.node.type);
     if (def?.category === 'output') return this.masterAnalyser;
-    if (!live.analyser) {
-      const port = def?.outputs.find((p) => p.kind === 'audio');
-      const out = port && live.instance.outputs[port.id];
-      if (!out) return null;
-      live.analyser = new AnalyserNode(this.ctx, { fftSize: 2048 });
-      out.connect(live.analyser);
-    }
-    return live.analyser;
+    const main = monitorOf(live);
+    const out = portId === undefined ? main : live.instance.outputs[portId];
+    if (!out) return null;
+    const key = out === main ? '' : portId!;
+    if (!live.analysers[key]) out.connect((live.analysers[key] = new AnalyserNode(this.ctx, { fftSize: 2048 })));
+    return live.analysers[key];
   }
 
   command(nodeId: string, name: string) {
     this.modules.get(nodeId)?.instance.command?.(name);
-  }
-
-  /** Fills `magnitude` with a module's response at `frequencies`. False if it has none. */
-  getResponse(nodeId: string, frequencies: Float32Array<ArrayBuffer>, magnitude: Float32Array<ArrayBuffer>): boolean {
-    const instance = this.modules.get(nodeId)?.instance;
-    if (!instance?.getResponse) return false;
-    instance.getResponse(frequencies, magnitude);
-    return true;
   }
 
   getStatus(nodeId: string): ModuleStatus | undefined {
@@ -232,7 +222,7 @@ export class AudioEngine {
       if (n.id === this.previewId) this.clearPreviewTap();
       const live = this.modules.get(n.id);
       live?.instance.dispose();
-      live?.analyser?.disconnect();
+      for (const a of Object.values(live?.analysers ?? {})) a.disconnect();
       for (const input of Object.values(live?.paramInputs ?? {})) {
         input.depth.disconnect();
         input.sampler?.disconnect();
@@ -254,7 +244,7 @@ export class AudioEngine {
         },
         withDefaults(def, n.params),
       );
-      this.modules.set(n.id, { node: n, instance, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
+      this.modules.set(n.id, { node: n, instance, analysers: {}, paramInputs: createParamInputs(ctx, def, instance, withDefaults(def, n.params)) });
     }
     for (const c of diff.paramChanges) {
       const live = this.modules.get(c.id);
@@ -359,9 +349,7 @@ export class AudioEngine {
     const ctx = this.ctx!;
     this.clearPreviewTap();
     const live = this.previewId ? this.modules.get(this.previewId) : undefined;
-    const def = live && getModule(live.node.type);
-    const port = def?.outputs.find((p) => p.kind === 'audio');
-    const tap = port && live!.instance.outputs[port.id];
+    const tap = live && monitorOf(live);
     if (tap) {
       tap.connect(this.previewBus);
       this.previewTap = tap;
@@ -383,6 +371,12 @@ export class AudioEngine {
 }
 
 export const engine = new AudioEngine();
+
+/** The node that stands for a module as a whole, if it makes any audio. */
+function monitorOf({ node, instance }: LiveModule): AudioNode | undefined {
+  const port = getModule(node.type)?.outputs.find((p) => p.kind === 'audio');
+  return instance.monitor ?? (port && instance.outputs[port.id]);
+}
 
 function createParamInputs(ctx: AudioContext, def: ModuleDefinition, instance: ModuleInstance, params: ParamValues) {
   const inputs: Record<string, ParamInput> = {};

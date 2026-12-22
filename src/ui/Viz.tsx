@@ -5,12 +5,15 @@
  */
 import { useRef } from 'react';
 import { engine } from '../audio/engine';
+import { biquadResponse } from '../audio/dsp/biquad';
 import type { ParamValues } from '../audio/types';
 import { num } from '../audio/util';
 import type { BandKind } from '../canvas/layout';
 import { drawReverb } from './reverbViz';
-import { drawCompressor, type CompressorHistory } from './compressorViz';
+import { drawCompressor, drawLimiter, type CompressorHistory } from './compressorViz';
+import { CrossoverPicture } from './crossoverViz';
 import { useFrame } from './frames';
+import { drawSpectrum } from './spectrum';
 import { COLORS, latest, levels, meterUnit, samples, setFont, setupCanvas, wantsResize } from './signal';
 
 interface Props {
@@ -18,6 +21,8 @@ interface Props {
   nodeId: string;
   moduleType: string;
   params: ParamValues;
+  /** A parameter's value right now, including what its cables add. */
+  liveValue(param: string): number;
   width: number;
   height: number;
 }
@@ -32,16 +37,19 @@ const FORGET_MS = 500;
 const ENVELOPE_HISTORY = 90;
 const FREQS = 160;
 
-export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) {
+export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const history = useRef<Float32Array<ArrayBuffer>>(new Float32Array(HISTORY));
   const head = useRef(0);
   const peakHold = useRef({ value: 0, at: 0 });
   const lastPassed = useRef(0);
   const compressorHistory = useRef<CompressorHistory>([]);
+  const crossover = useRef<CrossoverPicture | null>(null);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
+  const liveRef = useRef(liveValue);
+  liveRef.current = liveValue;
 
   const lastPoint = useRef(0);
   const drawn = useRef<ParamValues | null>(null);
@@ -152,34 +160,30 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         const toX = (f: number) => (Math.log(f / 20) / Math.log(1000)) * width;
         // Spectrum of what comes out, as bars underneath the response curve.
         if (analyser) {
-          const bins = (filterBufs.current.spectrum ??= new Float32Array(analyser.frequencyBinCount));
-          analyser.getFloatFrequencyData(bins);
-          const nyquist = analyser.context.sampleRate / 2;
-          g.fillStyle = '#323943';
-          const columns = 72;
-          for (let c = 0; c < columns; c++) {
-            const f0 = 20 * 1000 ** (c / columns);
-            const f1 = 20 * 1000 ** ((c + 1) / columns);
-            let peak = -Infinity;
-            for (let b = Math.floor((f0 / nyquist) * bins.length); b <= Math.min(bins.length - 1, Math.floor((f1 / nyquist) * bins.length)); b++) peak = Math.max(peak, bins[b]);
-            const h = Math.max(0, Math.min(1, (peak + 100) / 80)) * height;
-            const x = toX(f0);
-            g.fillRect(x, height - h, Math.max(1, toX(f1) - x - 1), h);
-          }
+          drawSpectrum(g, analyser, (filterBufs.current.spectrum ??= new Float32Array(analyser.frequencyBinCount)), width, height);
         }
-        if (engine.getResponse(nodeId, freqs, mag)) {
-          const toY = (m: number) => height - Math.max(0, Math.min(1, (20 * Math.log10(Math.max(m, 1e-6)) + 36) / 60)) * height;
-          g.strokeStyle = COLORS.text;
-          g.lineWidth = 1.3;
+        const fc = liveRef.current('cutoff');
+        const set = num(p.cutoff);
+        // Where the knob is set, when cables have moved the cutoff away from it.
+        if (Math.abs(toX(fc) - toX(set)) > 0.5) {
+          g.strokeStyle = '#3F4853';
+          g.lineWidth = 1;
           g.beginPath();
-          for (let i = 0; i < FREQS; i++) {
-            const x = toX(freqs[i]);
-            if (i) g.lineTo(x, toY(mag[i]));
-            else g.moveTo(x, toY(mag[i]));
-          }
+          g.moveTo(toX(set), 0);
+          g.lineTo(toX(set), height);
           g.stroke();
         }
-        const fc = num(p.cutoff);
+        biquadResponse(String(p.mode), fc, liveRef.current('resonance'), analyser?.context.sampleRate ?? 48000, freqs, mag);
+        const toY = (m: number) => height - Math.max(0, Math.min(1, (20 * Math.log10(Math.max(m, 1e-6)) + 36) / 60)) * height;
+        g.strokeStyle = COLORS.text;
+        g.lineWidth = 1.3;
+        g.beginPath();
+        for (let i = 0; i < FREQS; i++) {
+          const x = toX(freqs[i]);
+          if (i) g.lineTo(x, toY(mag[i]));
+          else g.moveTo(x, toY(mag[i]));
+        }
+        g.stroke();
         g.strokeStyle = COLORS.dim;
         g.setLineDash([2, 3]);
         g.beginPath();
@@ -232,6 +236,24 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
         const running = engine.status === 'running';
         drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running ? points : 0);
+        break;
+      }
+
+      case 'limiter': {
+        const s = engine.getStatus(nodeId)?.values;
+        const running = engine.status === 'running';
+        const now = { input: -Infinity, output: -Infinity, reduction: 0, ...(running ? s : {}) };
+        drawLimiter(g, width, height, { ...now, level: now.input, threshold: s?.ceiling ?? num(p.ceiling), ratio: Infinity, sidechained: false }, compressorHistory.current, running ? points : 0);
+        break;
+      }
+
+      case 'crossover': {
+        const level = (port: string) => {
+          const a = engine.getAnalyser(nodeId, port);
+          return a ? levels(a).rms : 0;
+        };
+        crossover.current ??= new CrossoverPicture();
+        crossover.current.draw(g, width, height, analyser, liveRef.current('lowSplit'), liveRef.current('highSplit'), [level('low'), level('mid'), level('high')]);
         break;
       }
 
