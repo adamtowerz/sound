@@ -3,13 +3,19 @@
  * sidechain; output 0 is the compressed signal, output 1 the gain reduction
  * as a 0–1 control signal. The main thread says whether the sidechain is
  * patched (an input wired through a node always carries channels, even
- * silent ones), and gets the meter values back a few dozen times a second.
+ * silent ones), and gets the meter values back about sixty times a second.
  */
-import { CompressorCore, type CompressorParams } from '../dsp/compressor';
+import { CompressorCore, toDb, type CompressorParams } from '../dsp/compressor';
 
 const PARAMS = ['threshold', 'ratio', 'attack', 'release'] as const;
-/** Samples between meter reports (~30 per second at 48 kHz). */
-const REPORT_EVERY = 1600;
+/** Samples between meter reports (~60 per second at 48 kHz, one per drawn frame). */
+const REPORT_EVERY = 768;
+
+const peak = (block: Float32Array, from: number) => {
+  let max = from;
+  for (let i = 0; i < block.length; i++) max = Math.max(max, Math.abs(block[i]));
+  return max;
+};
 
 class CompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -25,6 +31,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
   private sidePatched = false;
   private running = true;
   private sinceReport = 0;
+  /** Peaks since the last report: single samples would jump about with the waveform. */
+  private peaks = { input: 0, output: 0, side: 0, reduction: 0 };
   private silence = new Float32Array(128);
 
   constructor(options?: AudioWorkletNodeOptions) {
@@ -50,10 +58,26 @@ class CompressorProcessor extends AudioWorkletProcessor {
     };
     this.core.process(input, out, params, side, outputs[1]?.[0]);
 
+    const peaks = this.peaks;
+    peaks.input = peak(input, peaks.input);
+    peaks.output = peak(out, peaks.output);
+    if (side) peaks.side = peak(side, peaks.side);
+    peaks.reduction = Math.max(peaks.reduction, this.core.reduction);
+
     this.sinceReport += out.length;
     if (this.sinceReport >= REPORT_EVERY) {
       this.sinceReport = 0;
-      this.port.postMessage({ reduction: this.core.reduction, level: this.core.level });
+      const { threshold, ratio } = params(out.length - 1);
+      this.port.postMessage({
+        input: toDb(peaks.input),
+        output: toDb(peaks.output),
+        level: toDb(side ? peaks.side : peaks.input),
+        reduction: peaks.reduction,
+        threshold,
+        ratio,
+        sidechained: side ? 1 : 0,
+      });
+      this.peaks = { input: 0, output: 0, side: 0, reduction: 0 };
     }
     return this.running;
   }

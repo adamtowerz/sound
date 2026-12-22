@@ -6,9 +6,9 @@
 import { useRef } from 'react';
 import { engine } from '../audio/engine';
 import type { ParamValues } from '../audio/types';
-import { outputLevel } from '../audio/dsp/compressor';
 import { num } from '../audio/util';
 import type { BandKind } from '../canvas/layout';
+import { drawCompressor, type CompressorHistory } from './compressorViz';
 import { COLORS, latest, levels, meterUnit, setupCanvas, useFrame } from './signal';
 
 interface Props {
@@ -33,6 +33,7 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
   const peakHold = useRef({ value: 0, at: 0 });
   const scopeBuf = useRef<Float32Array<ArrayBuffer> | null>(null);
   const lastPassed = useRef(0);
+  const compressorHistory = useRef<CompressorHistory>([]);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -204,76 +205,11 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
       }
 
       case 'compressor': {
-        // The transfer curve (input dB across, output dB up) with the signal's
-        // live position on it, and a gain reduction meter hanging from the top.
-        const lo = -60;
-        const meterW = 8;
-        const size = Math.min(width - meterW - 18, height - 12);
-        const x0 = 6;
-        const y0 = 6;
-        const toX = (db: number) => x0 + ((db - lo) / -lo) * size;
-        const toY = (db: number) => y0 + size - ((db - lo) / -lo) * size;
-        const threshold = num(p.threshold);
-        const ratio = num(p.ratio);
-        g.strokeStyle = COLORS.meterOff;
-        g.lineWidth = 1;
-        g.strokeRect(x0 + 0.5, y0 + 0.5, size, size);
-        g.beginPath();
-        g.moveTo(toX(lo), toY(lo));
-        g.lineTo(toX(0), toY(0));
-        g.stroke();
-        g.strokeStyle = COLORS.dim;
-        g.setLineDash([2, 3]);
-        g.beginPath();
-        g.moveTo(toX(threshold) + 0.5, y0);
-        g.lineTo(toX(threshold) + 0.5, y0 + size);
-        g.stroke();
-        g.setLineDash([]);
-        g.strokeStyle = COLORS.text;
-        g.lineWidth = 1.3;
-        g.beginPath();
-        for (let db = lo; db <= 0; db += 0.5) {
-          const y = toY(outputLevel(db, threshold, ratio));
-          if (db === lo) g.moveTo(toX(db), y);
-          else g.lineTo(toX(db), y);
-        }
-        g.stroke();
         const s = engine.getStatus(nodeId)?.values;
-        const level = s?.level ?? -Infinity;
-        const reduction = s?.reduction ?? 0;
-        if (level > lo) {
-          const inDb = Math.min(0, level);
-          g.fillStyle = COLORS.bright;
-          g.beginPath();
-          g.arc(toX(inDb), toY(inDb - reduction), 3, 0, Math.PI * 2);
-          g.fill();
-        }
-        // Gain reduction, 0–24 dB, drawn downwards like a console GR meter.
-        const mx = width - meterW - 6;
-        g.fillStyle = COLORS.meterOff;
-        g.fillRect(mx, y0, meterW, size);
-        g.fillStyle = COLORS.text;
-        g.fillRect(mx, y0, meterW, (Math.min(24, reduction) / 24) * size);
-        g.font = `400 8px 'Roboto Mono', monospace`;
-        g.fillStyle = '#4A535E';
-        g.fillText('GR', mx - 1, y0 + size + 9 > height ? height - 2 : y0 + size + 9);
-        // Below the curve: gain reduction over the last few seconds, hanging down, so pumping shows.
-        push(Math.min(24, reduction) / 24);
-        const top = y0 + size + 16;
-        if (height - top > 30) {
-          const h = height - top - 6;
-          g.fillStyle = '#4A535E';
-          g.fillText('GR, last 5 s', x0, top - 3);
-          g.strokeStyle = COLORS.meterOff;
-          g.strokeRect(x0 + 0.5, top + 0.5, width - 12, h);
-          g.save();
-          g.translate(x0, 0);
-          historyPath((v) => top + v * h, width - 12);
-          g.strokeStyle = COLORS.text;
-          g.lineWidth = 1.1;
-          g.stroke();
-          g.restore();
-        }
+        // Before the audio thread has reported, draw the knobs' settings with no signal.
+        const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
+        const running = engine.status === 'running';
+        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running);
         break;
       }
 

@@ -32,8 +32,6 @@ export function outputLevel(inputDb: number, threshold: number, ratio: number, k
 export class CompressorCore {
   /** Current gain reduction, dB (≥ 0). */
   reduction = 0;
-  /** Detector level of the latest sample, dB. */
-  level = -Infinity;
 
   constructor(private sampleRate: number) {}
 
@@ -60,7 +58,6 @@ export class CompressorCore {
       const gain = 10 ** (-this.reduction / 20);
       output[i] = (input[i] ?? 0) * gain;
       if (gr) gr[i] = 1 - gain;
-      this.level = level;
     }
   }
 }

@@ -50,8 +50,9 @@ export const compressor: ModuleDefinition = {
     const gr = new GainNode(ctx);
     node.connect(gr, 1, 0);
 
-    let meter = { reduction: 0, level: -Infinity };
-    node.port.onmessage = (e: MessageEvent<{ reduction: number; level: number }>) => (meter = e.data);
+    /** Peak levels in dB, and the threshold and ratio in force (cables included), from the audio thread. */
+    let meter: Record<string, number> | undefined;
+    node.port.onmessage = (e: MessageEvent<Record<string, number>>) => (meter = e.data);
 
     return {
       inputs: { in: node, side },
@@ -65,7 +66,7 @@ export const compressor: ModuleDefinition = {
         node.port.postMessage({ sidePatched: inputs.has('side') });
       },
       getStatus() {
-        return { values: { reduction: meter.reduction, level: meter.level } };
+        return { values: meter };
       },
       dispose() {
         node.port.postMessage({ stop: true });

@@ -74,9 +74,10 @@ passed to `<Tldraw licenseKey=…>`.
 - **Compress** with the Compressor: above THRESHOLD, RATIO dB in becomes 1 dB
   out (soft knee), over ATTACK and RELEASE. Patch a signal into SIDE and it
   listens to that instead (a kick ducking a pad); GR puts out how far it's
-  turning down, 0–1, to modulate anything else. Its band shows the transfer
-  curve with the signal's live position on it, a gain reduction meter, and
-  the last few seconds of gain reduction. Makeup gain: an Amp after it.
+  turning down, 0–1, to modulate anything else. Its band shows level
+  over the last few seconds against the threshold, with the part being turned
+  down highlighted; below, the curve with the signal's live position, and the
+  settings in words. Makeup gain: an Amp after it.
 - **Gate any clock** with a Valve: it passes ticks from CLK to OUT only while
   a note is held on OPEN (an Arranger-style gate, Keys, another sequencer's
   notes), with the same restart/resume choice. Resets always pass.
