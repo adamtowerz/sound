@@ -8,12 +8,14 @@ import {
   useValue,
   type TLUiContextMenuProps,
 } from 'tldraw';
-import { getModule } from '../audio/modules';
 import { formatPattern, STEPS } from '../audio/pattern';
 import type { ParamValues } from '../audio/types';
 import { renameClip, selectClipCables, selectedClips, selectedWires } from './clipActions';
 import { getWireClips } from './clips';
+import { macroCandidates } from './makeMacro';
+import { describeModule, setModuleParams } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
+import { openMacro } from './openMacros';
 
 interface ModuleAction {
   id: string;
@@ -52,9 +54,22 @@ export function ContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
       {module && <ModuleMenuGroup module={module} />}
+      <MacroMenuGroup />
       <CableMenuGroup />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
+  );
+}
+
+/** Turning whatever modules are selected into one. */
+function MacroMenuGroup() {
+  const editor = useEditor();
+  const any = useValue('macro candidates', () => macroCandidates(editor).length > 0, [editor]);
+  if (!any) return null;
+  return (
+    <TldrawUiMenuGroup id="macro">
+      <TldrawUiMenuActionItem actionId="make-macro" />
+    </TldrawUiMenuGroup>
   );
 }
 
@@ -78,22 +93,23 @@ function CableMenuGroup() {
 
 function ModuleMenuGroup({ module }: { module: ModuleShape }) {
   const editor = useEditor();
-  const def = getModule(module.props.moduleType);
+  const { def } = describeModule(module);
   if (!def) return null;
 
   const apply = (action: ModuleAction) => {
     const current = editor.getShape(module.id);
     if (!current || !editor.isShapeOfType(current, 'module')) return;
     editor.markHistoryStoppingPoint(action.id);
-    let params = { ...current.props.params, ...action.run(current.props.params) };
+    const changes = action.run(current.props.params);
     if (action === resetKnobs) {
-      for (const spec of def.params) if (spec.type !== 'data') params = { ...params, [spec.id]: spec.default };
+      for (const spec of def.params) if (spec.type !== 'data') changes[spec.id] = spec.default;
     }
-    editor.updateShape({ id: module.id, type: 'module', props: { params } });
+    setModuleParams(editor, module.id, changes);
   };
 
   return (
     <TldrawUiMenuGroup id="module">
+      {module.props.macro && <TldrawUiMenuItem id="open-macro" label="Open macro" onSelect={() => openMacro(editor, module.id)} />}
       {[...(ACTIONS[def.type] ?? []), resetKnobs].map((action) => (
         <TldrawUiMenuItem key={action.id} id={action.id} label={action.label} onSelect={() => apply(action)} />
       ))}

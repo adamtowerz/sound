@@ -20,14 +20,15 @@ import {
 } from 'tldraw';
 import { useLayoutEffect, useRef } from 'react';
 import { engine } from '../audio/engine';
-import { getModule } from '../audio/modules';
 import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, latest, levels, meterUnit } from '../ui/signal';
 import { cablePath, pointOn, type Segment } from './cable';
 import { addToClip, getClipAt, getWireCasing, getWireSegments, isWireLit, pulledWire } from './clips';
 import type { Terminal } from './layout';
+import { describeModule } from './macros';
 import { plugType } from './Port';
 import { getPortAtPoint, getWireKind, updatePortState } from './ports';
+import { nodeIdOf } from './scope';
 import { bindWire, getWireBindings, unbindWire } from './WireBindingUtil';
 
 declare module 'tldraw' {
@@ -181,7 +182,7 @@ function Wire({ wire }: { wire: WireShape }) {
     shown.current = '';
   }, [selected]);
 
-  useFrame(wire.id, (_, settle) => {
+  useFrame(nodeIdOf(editor, wire.id), (_, settle) => {
     if (!settle || !core.current) return;
     const analyser = style.source ? engine.getAnalyser(style.source, style.port) : null;
     const level = !analyser ? 0 : style.type === 'audio' ? meterUnit(levels(analyser).rms) : Math.min(1, Math.abs(latest(analyser)));
@@ -199,16 +200,16 @@ function Wire({ wire }: { wire: WireShape }) {
 }
 
 /** Signal type (as drawn), and the module and port feeding the wire. */
-function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: TLShapeId; port?: string } {
+function getWireStyle(editor: Editor, wire: TLShapeId): { type: 'audio' | 'cv' | 'gate'; source?: string; port?: string } {
   const { start, end } = getWireBindings(editor, wire);
   const kind = getWireKind(editor, wire);
   let type: 'audio' | 'cv' | 'gate' = kind === 'audio' ? 'audio' : 'gate';
   const target = end && editor.getShape(end.toId);
   if (type === 'audio' && target && editor.isShapeOfType(target, 'module')) {
-    const port = getModule(target.props.moduleType)?.inputs.find((p) => p.id === end.props.portId);
+    const port = describeModule(target).def?.inputs.find((p) => p.id === end.props.portId);
     if (port) type = plugType(port);
   }
-  return { type, source: start?.toId, port: start?.props.portId };
+  return { type, source: start && nodeIdOf(editor, start.toId), port: start?.props.portId };
 }
 
 /** The wire's path in its own space. */

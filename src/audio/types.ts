@@ -33,6 +33,8 @@ export interface PortSpec {
    * e.g. Hz of cutoff swing; `range` means a fraction of its min–max range.
    */
   depthUnit?: 'param' | 'range';
+  /** On a macro's interface nodes: the side facing out of the macro, which has no socket on the canvas. */
+  outside?: boolean;
 }
 
 export interface NumberParamSpec {
@@ -132,7 +134,7 @@ export interface ModuleContext {
   emit(port: string, event: ModuleEvent): void;
 }
 
-export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output';
+export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output' | 'interface';
 
 export interface ModuleDefinition {
   type: string;

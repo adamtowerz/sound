@@ -1,4 +1,4 @@
-import type { ModuleDefinition } from '../types';
+import type { ModuleContext, ModuleDefinition, ModuleInstance, ParamValues } from '../types';
 import { glide, num } from '../util';
 
 export const COMPRESSOR_PROCESSOR = 'compressor';
@@ -33,47 +33,51 @@ export const compressor: ModuleDefinition = {
     { id: 'attack', label: 'Attack', type: 'number', min: 0.0001, max: 0.5, default: 0.01, scale: 'log', unit: 's' },
     { id: 'release', label: 'Release', type: 'number', min: 0.005, max: 2, default: 0.15, scale: 'log', unit: 's' },
   ],
-  create({ ctx }, p) {
-    const node = new AudioWorkletNode(ctx, COMPRESSOR_PROCESSOR, {
-      numberOfInputs: 2,
-      numberOfOutputs: 2,
-      outputChannelCount: [2, 1],
-      channelCount: 2,
-      channelCountMode: 'explicit',
-    });
-    const param = (id: string) => node.parameters.get(id)!;
-    for (const id of ['threshold', 'ratio', 'attack', 'release']) param(id).value = num(p[id]);
-    // Engine connections land on input 0, so the sidechain comes in through a gain into input 1.
-    const side = new GainNode(ctx);
-    side.connect(node, 0, 1);
-    // Output 1 (gain reduction) needs a node of its own to be an output.
-    const gr = new GainNode(ctx);
-    node.connect(gr, 1, 0);
-
-    /** Peak levels in dB, and the threshold and ratio in force (cables included), from the audio thread. */
-    let meter: Record<string, number> | undefined;
-    node.port.onmessage = (e: MessageEvent<Record<string, number>>) => (meter = e.data);
-
-    return {
-      inputs: { in: node, side },
-      outputs: { out: node, gr },
-      audioParams: { threshold: param('threshold'), ratio: param('ratio'), attack: param('attack'), release: param('release') },
-      setParam(id, value) {
-        if (id === 'threshold' || id === 'ratio') glide(param(id), num(value), ctx);
-        else if (id === 'attack' || id === 'release') param(id).setValueAtTime(num(value), ctx.currentTime);
-      },
-      setPatched(inputs) {
-        node.port.postMessage({ sidePatched: inputs.has('side') });
-      },
-      getStatus() {
-        return { values: meter };
-      },
-      dispose() {
-        node.port.postMessage({ stop: true });
-        node.disconnect();
-        side.disconnect();
-        gr.disconnect();
-      },
-    };
-  },
+  create: (mc, p) => createCompressor(mc, p, 'gr'),
 };
+
+/** Either kind of compressor; `amount` is the output saying how far it's turning. */
+export function createCompressor({ ctx }: ModuleContext, p: ParamValues, amount: 'gr' | 'lift'): ModuleInstance {
+  const node = new AudioWorkletNode(ctx, COMPRESSOR_PROCESSOR, {
+    numberOfInputs: 2,
+    numberOfOutputs: 2,
+    outputChannelCount: [2, 1],
+    channelCount: 2,
+    channelCountMode: 'explicit',
+    processorOptions: { upward: amount === 'lift' },
+  });
+  const param = (id: string) => node.parameters.get(id)!;
+  for (const id of ['threshold', 'ratio', 'attack', 'release']) param(id).value = num(p[id]);
+  // Engine connections land on input 0, so the sidechain comes in through a gain into input 1.
+  const side = new GainNode(ctx);
+  side.connect(node, 0, 1);
+  // Output 1 (gain reduction) needs a node of its own to be an output.
+  const gr = new GainNode(ctx);
+  node.connect(gr, 1, 0);
+
+  /** Peak levels in dB, and the threshold and ratio in force (cables included), from the audio thread. */
+  let meter: Record<string, number> | undefined;
+  node.port.onmessage = (e: MessageEvent<Record<string, number>>) => (meter = e.data);
+
+  return {
+    inputs: { in: node, side },
+    outputs: { out: node, [amount]: gr },
+    audioParams: { threshold: param('threshold'), ratio: param('ratio'), attack: param('attack'), release: param('release') },
+    setParam(id, value) {
+      if (id === 'threshold' || id === 'ratio') glide(param(id), num(value), ctx);
+      else if (id === 'attack' || id === 'release') param(id).setValueAtTime(num(value), ctx.currentTime);
+    },
+    setPatched(inputs) {
+      node.port.postMessage({ sidePatched: inputs.has('side') });
+    },
+    getStatus() {
+      return { values: meter };
+    },
+    dispose() {
+      node.port.postMessage({ stop: true });
+      node.disconnect();
+      side.disconnect();
+      gr.disconnect();
+    },
+  };
+}

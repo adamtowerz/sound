@@ -7,6 +7,8 @@ import { useEffect, useRef } from 'react';
 
 /** What the loop needs to know about the canvas; see watchView. */
 interface View {
+  /** What the ids of things drawn on it start with; only a macro's canvas has one. */
+  prefix: string;
   /** Ids of shapes that are out of view. */
   culled(): ReadonlySet<string>;
   /** How many modules are in view. */
@@ -17,6 +19,8 @@ interface View {
 }
 
 interface Task {
+  /** The canvas it's on, and its shape there. */
+  prefix: string;
   shapeId: string;
   draw(now: number, settle: boolean): void;
   /** Frames seen so far; starts staggered, so tasks taking turns don't all land on one frame. */
@@ -45,7 +49,9 @@ const NOTHING: ReadonlySet<string> = new Set();
 /** Canvases are drawn before the page is touched: text in a canvas needs the page's styles settled, and each alternation would settle them again. */
 const canvases = new Set<Task>();
 const tasks = new Set<Task>();
-let view: View = { culled: () => NOTHING, modules: () => 0, zoom: () => 1, moving: () => false };
+const nowhere: View = { prefix: '', culled: () => NOTHING, modules: () => 0, zoom: () => 1, moving: () => false };
+/** The canvases there are, the one in use last: whatever is under an open macro holds still. */
+let views: View[] = [];
 let running = 0;
 let stagger = 0;
 
@@ -71,15 +77,19 @@ export function resolutionFor(zoom: number): number {
   return Math.min(4, Math.max(0.25, 2 ** Math.ceil(Math.log2(zoom) - 0.2)));
 }
 
-/** Tells the loop which canvas it's drawing on. */
-export function watchView(next: View) {
-  view = next;
+/** Tells the loop which canvas it's drawing on, until the function returned is called. */
+export function watchView(view: View): () => void {
+  views.push(view);
+  return () => {
+    views = views.filter((v) => v !== view);
+  };
 }
 
 function tick(now: number) {
   running = requestAnimationFrame(tick);
   frameNumber++;
   resizes = 0;
+  const view = views.at(-1) ?? nowhere;
   const current = view.zoom();
   if (current !== zoom) {
     zoom = current;
@@ -92,7 +102,7 @@ function tick(now: number) {
   const settleEvery = turns * Math.max(1, Math.round(SETTLE_FRAMES / turns));
   for (const group of [canvases, tasks]) {
     for (const task of group) {
-      if (culled.has(task.shapeId)) continue;
+      if (task.prefix !== view.prefix || culled.has(task.shapeId)) continue;
       const count = task.count++;
       if (count % turns === 0) task.draw(now, count % settleEvery === 0);
     }
@@ -102,16 +112,18 @@ function tick(now: number) {
 /**
  * Runs `draw` on every frame (or its turn; see MODULES_PER_FRAME) while
  * mounted, `active`, and its shape is in view.
+ * `nodeId` is the shape's id, as the engine knows it.
  * `settle` is true on the frames when text, lights and the like should update.
  * `draw` may change between renders. `canvas` is for drawings that only paint
  * a canvas.
  */
-export function useFrame(shapeId: string, draw: (now: number, settle: boolean) => void, { active = true, canvas = false } = {}) {
+export function useFrame(nodeId: string, draw: (now: number, settle: boolean) => void, { active = true, canvas = false } = {}) {
   const ref = useRef(draw);
   ref.current = draw;
   useEffect(() => {
     if (!active) return;
-    const task: Task = { shapeId, draw: (now, settle) => ref.current(now, settle), count: stagger++ };
+    const start = nodeId.lastIndexOf('/') + 1;
+    const task: Task = { prefix: nodeId.slice(0, start), shapeId: nodeId.slice(start), draw: (now, settle) => ref.current(now, settle), count: stagger++ };
     const group = canvas ? canvases : tasks;
     group.add(task);
     if (!running) running = requestAnimationFrame(tick);
@@ -121,5 +133,5 @@ export function useFrame(shapeId: string, draw: (now: number, settle: boolean) =
       cancelAnimationFrame(running);
       running = 0;
     };
-  }, [shapeId, active, canvas]);
+  }, [nodeId, active, canvas]);
 }

@@ -235,7 +235,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
         // Before the audio thread has reported, draw the knobs' settings with no signal.
         const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
         const running = engine.status === 'running';
-        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running ? points : 0);
+        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained, upward: moduleType === 'upward' }, compressorHistory.current, running ? points : 0);
         break;
       }
 
