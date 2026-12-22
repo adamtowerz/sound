@@ -24,6 +24,7 @@ import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, latest, levels, meterUnit } from '../ui/signal';
 import { cablePath, pointOn, type Segment } from './cable';
 import { addToClip, getClipAt, getWireCasing, getWireSegments, isWireLit, pulledWire } from './clips';
+import { settleCables } from './groups';
 import type { Terminal } from './layout';
 import { describeModule } from './macros';
 import { plugType } from './Port';
@@ -126,6 +127,7 @@ export class WireShapeUtil extends ShapeUtil<WireShape> {
     updatePortState(this.editor, { hinting: null, eligible: null });
     const { start, end } = getWireBindings(this.editor, wire.id);
     if (!start || !end) this.editor.deleteShapes([wire.id]);
+    else settleCables(this.editor);
   }
 
   override onHandleDragCancel() {
@@ -170,6 +172,8 @@ function Wire({ wire }: { wire: WireShape }) {
   const editor = useEditor();
   const d = useValue('wire path', () => cablePath(getLocalSegments(editor, wire)), [editor, wire]);
   const casing = useValue('wire casing', () => getWireCasing(editor, wire.id), [editor, wire.id]);
+  // The casing is drawn on the page, and the cable may be in a group.
+  const toShape = useValue('wire transform', () => Mat.toCssString(Mat.Inverse(editor.getShapePageTransform(wire.id))), [editor, wire.id]);
   const style = useValue('wire style', () => getWireStyle(editor, wire.id), [editor, wire.id]);
   const selected = useValue('wire selected', () => isWireLit(editor, wire.id), [editor, wire.id]);
   const core = useRef<SVGPathElement>(null);
@@ -193,7 +197,7 @@ function Wire({ wire }: { wire: WireShape }) {
 
   return (
     <SVGContainer className={`wire plug-${style.type} ${selected ? 'selected' : ''}`}>
-      <path className="wire-casing" d={casing} transform={`translate(${-wire.x} ${-wire.y})`} />
+      <path className="wire-casing" d={casing} transform={toShape} />
       <path className="wire-core" d={d} ref={core} />
     </SVGContainer>
   );

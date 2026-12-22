@@ -36,6 +36,7 @@ export class PointingPort extends StateNode {
     this.editor.createShape({
       type: 'wire',
       id: wireId,
+      parentId: this.editor.getCurrentPageId(),
       x: point.x,
       y: point.y,
       index: getNextWireIndex(this.editor),

@@ -236,7 +236,7 @@ export function addPatch(editor: Editor, patch: Patch) {
     }
     for (const [from, fromPort, to, toPort] of wires) {
       const id = createShapeId();
-      editor.createShape({ id, type: 'wire', index: getNextWireIndex(editor) });
+      editor.createShape({ id, type: 'wire', parentId: editor.getCurrentPageId(), index: getNextWireIndex(editor) });
       bindWire(editor, id, ids.get(from)!, { portId: fromPort, terminal: 'start' });
       bindWire(editor, id, ids.get(to)!, { portId: toPort, terminal: 'end' });
       wireIds.set(`${from} ${to} ${toPort}`, id);

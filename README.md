@@ -118,8 +118,12 @@ passed to `<Tldraw licenseKey=…>`.
   frequencies. Patched back into one input, untouched bands add up to the sound
   that went in. For multiband compression put a Compressor on each: the
   *Multiband compressor* patch is that, with makeup gain and a Limiter.
+- **Group** selected modules with ⌘G, to select, move, copy, disable or delete
+  them as one. Click a module in a group again to select just that module; knobs
+  work straight away. Cables and clips between them go along. Grouping changes
+  nothing you hear. ⌘G on a group, or ⇧⌘G, ungroups it.
 - **Make a macro**, one node with a patch inside: select some modules and
-  choose *Turn into macro* (right-click, or ⌘G). Its sockets are worked out from
+  choose *Turn into macro* (right-click, or ⌥⌘G). Its sockets are worked out from
   the cables that crossed the edge of the selection, and it sounds the same.
   Or start from *New macro* in the palette. Click a macro's picture to open it
   (Esc closes); its header drags and selects it like any module. Inside, the
@@ -176,6 +180,7 @@ src/
     clips.ts        Which wires run through which clips, and their routes
     cable.ts        Cable geometry: paths and clip slots (pure, unit tested)
     macros.ts       What a macro looks like from outside: sockets, layout, miniature
+    groups.ts       Groups of modules, and which group each cable belongs to
     makeMacro.ts    Turning a selection into a macro
     openMacros.ts   Open macros, and saving what's done in them
     builtInMacros.ts The macros in the palette

@@ -39,7 +39,21 @@ function derived<T>(work: (content: MacroContent) => T): (content: MacroContent)
   };
 }
 
-const modulesIn = derived((content) => content.shapes.filter(isModule));
+/** The modules among some shapes, placed on the canvas itself rather than within the groups they're in. */
+export function placedModules(shapes: TLShape[]): ModuleShape[] {
+  const byId = new Map<string, TLShape>(shapes.map((s) => [s.id, s]));
+  return shapes.filter(isModule).map((s) => {
+    let { x, y } = s;
+    const start = byId.get(s.parentId);
+    for (let group = start; group; group = byId.get(group.parentId)) {
+      x += group.x;
+      y += group.y;
+    }
+    return start ? { ...s, x, y } : s;
+  });
+}
+
+const modulesIn = derived((content) => placedModules(content.shapes));
 
 const edgesIn = derived((content): GraphEdge[] => {
   const ends = new Map<string, { start?: TLBinding<'wire'>; end?: TLBinding<'wire'> }>();
@@ -59,7 +73,7 @@ export function interfaceNodes(shapes: TLShape[], side: 'in' | 'out'): ModuleSha
     const def = getModule(s.props.moduleType);
     return def?.category === 'interface' && (side === 'in' ? def.inputs : def.outputs).some((p) => p.outside);
   };
-  return shapes.filter(isModule).filter(faces).sort((a, b) => a.y - b.y || a.x - b.x);
+  return placedModules(shapes).filter(faces).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 export const depthOf = (port: string) => `${port}.mod`;

@@ -1,5 +1,6 @@
 import type { Editor, TLUiOverrides } from 'tldraw';
 import { clipSelection, turnClips, unclipSelection } from './clipActions';
+import { canGroup, groupSelection } from './groups';
 import { makeMacro } from './makeMacro';
 
 /**
@@ -20,8 +21,8 @@ const REMOVED_ACTIONS = [
   'enlarge-shapes', 'shrink-shapes',
   // Transforms modules don't support (their layout is fixed and upright)
   'rotate-cw', 'rotate-ccw', 'flip-horizontal', 'flip-vertical', 'stretch-horizontal', 'stretch-vertical',
-  // Grouping, frames and pages
-  'group', 'ungroup', 'toggle-group', 'frame-selection', 'remove-frame', 'toggle-frame', 'fit-frame-to-content',
+  // Frames and pages
+  'frame-selection', 'remove-frame', 'toggle-frame', 'fit-frame-to-content',
   'move-to-new-page', 'change-page-prev', 'change-page-next',
   // Tool behaviour that no longer applies
   'toggle-tool-lock', 'exit-pen-mode',
@@ -43,8 +44,9 @@ export const overrides: TLUiOverrides = {
     };
     actions['unclip-cables'] = { id: 'unclip-cables', label: 'Unclip cables', kbd: 'shift+c', onSelect: () => unclipSelection(editor) };
     actions['turn-clip'] = { id: 'turn-clip', label: 'Turn clip', kbd: 'r', onSelect: () => turnClips(editor) };
-    // The usual shortcut for grouping.
-    actions['make-macro'] = { id: 'make-macro', label: 'Turn into macro', kbd: 'cmd+g,ctrl+g', onSelect: () => void makeMacro(editor) };
+    actions['make-macro'] = { id: 'make-macro', label: 'Turn into macro', kbd: 'cmd+alt+g,ctrl+alt+g', onSelect: () => void makeMacro(editor) };
+    // tldraw's own would take selected cables into account.
+    actions.group = { ...actions.group, isEnabled: () => editor.isIn('select') && canGroup(editor), onSelect: () => groupSelection(editor) };
     return actions;
   },
 };

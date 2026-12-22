@@ -4,6 +4,7 @@ import { insideId, MACRO } from '../audio/compile';
 import { getModule } from '../audio/modules';
 import type { PortKind, PortSpec } from '../audio/types';
 import { audioFocus } from './audioFocus';
+import { selectedModules } from './groups';
 import { arrange, describeModule, moduleRecord, wireRecords, type MacroContent } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
 import { nodeIdOf } from './scope';
@@ -17,9 +18,9 @@ interface Socket {
   wires: Map<string, TLShapeId>;
 }
 
-/** Modules that can go into a macro. Interface nodes belong to the macro they're in. */
+/** Selected modules that can go into a macro, counting those in groups. Interface nodes belong to the macro they're in. */
 export function macroCandidates(editor: Editor): ModuleShape[] {
-  return editor.getSelectedShapes().filter((s): s is ModuleShape => s.type === 'module' && describeModule(s as ModuleShape).def?.category !== 'interface');
+  return selectedModules(editor).filter((s) => describeModule(s).def?.category !== 'interface');
 }
 
 const GAP = 190;
@@ -49,10 +50,12 @@ export function makeMacro(editor: Editor, modules = macroCandidates(editor)): TL
   }
 
   const bounds = editor.getShapesPageBounds(modules.map((s) => s.id))!;
-  const shapes: TLShape[] = modules.map((s) => {
+  // Taken out of any groups they're in.
+  const onPage = (s: TLShape): TLShape => {
     const { x, y } = editor.getShapePageTransform(s).point();
     return { ...s, x, y };
-  });
+  };
+  const shapes: TLShape[] = modules.map(onPage);
   const bindings: TLBinding[] = [];
   const plugs: { wire: TLShapeId; portId: string; terminal: 'start' | 'end' }[] = [];
 
@@ -92,7 +95,7 @@ export function makeMacro(editor: Editor, modules = macroCandidates(editor)): TL
   // Cables between the modules come along, and clips that hold only those.
   const clips = new Set(kept.flatMap((id) => editor.getBindingsFromShape(id, 'clip').map((b) => b.toId)));
   const held = [...clips].filter((clip) => editor.getBindingsToShape(clip, 'clip').every((b) => kept.includes(b.fromId)));
-  for (const id of [...kept, ...held]) shapes.push(editor.getShape(id)!);
+  for (const id of [...kept, ...held]) shapes.push(onPage(editor.getShape(id)!));
   for (const id of kept) {
     bindings.push(...editor.getBindingsFromShape(id, 'wire'), ...editor.getBindingsFromShape(id, 'clip').filter((b) => held.includes(b.toId)));
   }
