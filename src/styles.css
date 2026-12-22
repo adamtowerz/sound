@@ -159,6 +159,11 @@ body,
   border-color: #4a535e;
 }
 
+/* Clicked, not dragged. */
+.palette-item.patch {
+  cursor: pointer;
+}
+
 /*
  * Modules: one box. Header across the full width; below it the knob column
  * (left) and the full-bleed data band. Sizes must match src/canvas/layout.ts.

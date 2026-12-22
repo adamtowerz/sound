@@ -2,5 +2,6 @@
 // us a URL for audioWorklet.addModule().
 import compressorUrl from './compressor.worklet.ts?worker&url';
 import noiseUrl from './noise.worklet.ts?worker&url';
+import reverbUrl from './reverb.worklet.ts?worker&url';
 
-export const WORKLET_URLS = [noiseUrl, compressorUrl];
+export const WORKLET_URLS = [noiseUrl, compressorUrl, reverbUrl];

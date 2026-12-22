@@ -4,6 +4,7 @@ import { MODULES } from '../audio/modules';
 import type { ModuleCategory } from '../audio/types';
 import { defaultParams } from '../audio/util';
 import { getModuleLayout } from '../canvas/layout';
+import { addPatch, PATCHES } from '../canvas/patches';
 
 const GROUPS: { category: ModuleCategory; label: string }[] = [
   { category: 'source', label: 'Sources' },
@@ -13,7 +14,7 @@ const GROUPS: { category: ModuleCategory; label: string }[] = [
   { category: 'output', label: 'Output' },
 ];
 
-/** Click to add a module at the centre of the view, or drag it onto the canvas. */
+/** Click to add a module at the centre of the view, or drag it onto the canvas. Patches are added whole. */
 export function Palette() {
   const editor = useEditor();
 
@@ -34,6 +35,22 @@ export function Palette() {
           ))}
         </section>
       ))}
+      <section>
+        <h3>Patches</h3>
+        {PATCHES.map((patch) => (
+          <button
+            key={patch.id}
+            className="palette-item patch"
+            title={`${patch.description} Added below what’s on the canvas.`}
+            onClick={() => {
+              editor.markHistoryStoppingPoint('add patch');
+              addPatch(editor, patch);
+            }}
+          >
+            {patch.label}
+          </button>
+        ))}
+      </section>
     </aside>
   );
 }

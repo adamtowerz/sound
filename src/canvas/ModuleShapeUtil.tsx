@@ -272,6 +272,7 @@ function readout(def: ModuleDefinition, p: ParamValues, nodeId: TLShapeId, analy
     case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
     case 'filter': return `fc ${fmt('cutoff')}`;
     case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
+    case 'reverb': return `Decay ${num(p.decay).toFixed(1)} s`;
     case 'delay': return `Feedback ${num(p.feedback).toFixed(2)}`;
     case 'output': return analyser ? `Peak ${formatDb(levels(analyser).peak)}` : '—';
     case 'keys': return `C${p.octave}`;

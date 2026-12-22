@@ -8,6 +8,7 @@ import { engine } from '../audio/engine';
 import type { ParamValues } from '../audio/types';
 import { num } from '../audio/util';
 import type { BandKind } from '../canvas/layout';
+import { drawReverb } from './reverbViz';
 import { drawCompressor, type CompressorHistory } from './compressorViz';
 import { COLORS, latest, levels, meterUnit, setupCanvas, useFrame } from './signal';
 
@@ -276,6 +277,10 @@ export function Viz({ kind, nodeId, moduleType, params, width, height }: Props) 
         }
         break;
       }
+
+      case 'reverb':
+        drawReverb(g, width, height, { size: num(p.size), decay: num(p.decay), damping: num(p.damping), mix: num(p.mix) });
+        break;
 
       case 'delay': {
         const time = num(p.time);
