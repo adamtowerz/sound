@@ -40,6 +40,10 @@ passed to `<Tldraw licenseKey=…>`.
 - **Right-click a module** for its own commands, above tldraw's usual ones:
   Clear pattern (Sequencer), Clear song (Arranger), and Reset knobs (every
   module; a pattern or song is kept).
+- **Focus audio** on a module from its right-click menu to keep hearing it
+  whatever you select. It gets a purple edge, and "Audio on" at the top right
+  becomes "Audio focused"; click that to go to the module. Unfocus audio, in the
+  same menu, goes back to soloing what's selected.
 - **Turn knobs** by dragging vertically (Shift for fine control); double-click
   to reset; click an option knob to step through its options. A patched cable
   acts on top of its row's knob: the knob still sets the base value, a dot
@@ -252,7 +256,8 @@ the engine delivers every event to higher-ranked targets first.
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto
 the preview bus and the main bus is ducked. Both buses pass through a limiter
-before the speakers. Every module also shows a live scope of its output.
+before the speakers. A module with audio focus (`src/canvas/audioFocus.ts`) is
+previewed instead of the selected one, until it's unfocused or deleted. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 

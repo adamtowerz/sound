@@ -1,10 +1,12 @@
 /** Turning selected modules into a macro, working out its sockets from the cables that cross its edge. */
 import { createShapeId, type Editor, type TLBinding, type TLShape, type TLShapeId } from 'tldraw';
-import { MACRO } from '../audio/compile';
+import { insideId, MACRO } from '../audio/compile';
 import { getModule } from '../audio/modules';
 import type { PortKind, PortSpec } from '../audio/types';
+import { audioFocus } from './audioFocus';
 import { arrange, describeModule, moduleRecord, wireRecords, type MacroContent } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
+import { nodeIdOf } from './scope';
 import { bindWire, getBindingPagePoint, getWireBindings, type WireBinding } from './WireBindingUtil';
 
 type Side = 'in' | 'out';
@@ -103,6 +105,10 @@ export function makeMacro(editor: Editor, modules = macroCandidates(editor)): TL
     const { width, height } = describeModule({ props } as ModuleShape).layout;
     editor.createShape({ id, type: 'module', ...freeSpot(editor, inside, bounds.center, width, height), props });
     for (const { wire, portId, terminal } of plugs) bindWire(editor, wire, id, { portId, terminal });
+    // Audio focus goes along with its module (or with the macro it's in, if that goes in).
+    const focus = audioFocus.get();
+    const moved = focus && modules.map((s) => nodeIdOf(editor, s.id)).find((n) => focus === n || focus.startsWith(insideId(n, '')));
+    if (moved) audioFocus.set(insideId(nodeIdOf(editor, id), focus.slice(nodeIdOf(editor, '' as TLShapeId).length)));
     // Takes the cables still attached to them too: those inside, and spares now sharing a socket.
     editor.deleteShapes([...modules.map((s) => s.id), ...held]);
     editor.select(id);
