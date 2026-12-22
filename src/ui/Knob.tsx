@@ -29,6 +29,8 @@ interface Props {
   /** Polled every frame while set, i.e. while a cable is patched in. */
   live?: () => LiveState | null;
   selected?: boolean;
+  /** It only scales a cable, and there isn't one, so it does nothing for now. It can still be set. */
+  idle?: boolean;
   warn?: boolean;
 }
 
@@ -78,7 +80,7 @@ const unitOf = (param: ControlParam, value: ParamValue) =>
  * patched, the outer ring shows how far it moves the value (drag the ring to
  * change the depth) and a dot shows where it is now.
  */
-export function Knob({ nodeId, label, param, value, onChange, depth, live, selected, warn }: Props) {
+export function Knob({ nodeId, label, param, value, onChange, depth, live, selected, idle, warn }: Props) {
   const valueText = useRef<HTMLSpanElement>(null);
   const ring = useRef<SVGPathElement>(null);
   const change = useRef<SVGPathElement>(null);
@@ -170,11 +172,11 @@ export function Knob({ nodeId, label, param, value, onChange, depth, live, selec
   };
 
   return (
-    <div className={`knob ${selected ? 'selected' : ''} ${warn ? 'warn' : ''}`}>
+    <div className={`knob ${selected ? 'selected' : ''} ${idle ? 'idle' : ''} ${warn ? 'warn' : ''}`}>
       <div
         className={param ? 'knob-dial' : 'knob-meter'}
         style={{ width: KNOB_SIZE, height: KNOB_SIZE }}
-        title={param ? `${label}: drag to set, Shift for fine, double-click to reset${depth ? '. Drag the outer ring to set modulation depth' : ''}` : label}
+        title={param ? `${label}: drag to set, Shift for fine, double-click to reset${idle ? '. Does nothing until a cable is patched in' : ''}${depth ? '. Drag the outer ring to set modulation depth' : ''}` : label}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

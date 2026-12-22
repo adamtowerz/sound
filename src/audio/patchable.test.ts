@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getModule } from './modules';
+import { getModule, MODULES } from './modules';
 import { depthId, depthSpan, withParamInputs } from './patchable';
 import type { ModuleDefinition, NumberParamSpec } from './types';
 
@@ -32,5 +32,21 @@ describe('patchable parameters', () => {
     expect(depthSpan({ id: 'c', label: 'c', kind: 'audio' }, cutoff, 600)).toBe(600);
     const tempo = getModule('clock')!.params.find((p) => p.id === 'tempo') as NumberParamSpec;
     expect(depthSpan({ id: 't', label: 't', kind: 'audio', depthUnit: 'range' }, tempo, 0.5)).toBe((tempo.max - tempo.min) / 2);
+  });
+});
+
+describe('knobs that only scale a cable', () => {
+  it('start above zero, so a new cable is heard', () => {
+    for (const def of MODULES) {
+      for (const port of def.inputs.filter((p) => p.modulation && p.param && !p.depthParam)) {
+        const param = def.params.find((p) => p.id === port.param) as NumberParamSpec;
+        expect(param.default, `${def.type}.${param.id}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('are only the oscillator’s pitch mod, which is dimmed until patched', () => {
+    const found = MODULES.flatMap((def) => def.inputs.filter((p) => p.modulation && p.param && !p.depthParam).map((p) => `${def.type}.${p.param}`));
+    expect(found).toEqual(['oscillator.fmAmount']);
   });
 });

@@ -13,7 +13,7 @@ import {
 import { useRef, type PointerEvent } from 'react';
 import { engine } from '../audio/engine';
 import { depthSpan } from '../audio/patchable';
-import type { ModuleDefinition, ParamValue, ParamValues } from '../audio/types';
+import type { ModuleDefinition, ParamValue, ParamValues, PortSpec } from '../audio/types';
 import { num } from '../audio/util';
 import { Keyboard } from '../ui/Keyboard';
 import { Knob, formatParam, type LiveState } from '../ui/Knob';
@@ -289,6 +289,9 @@ function liveValue(def: ModuleDefinition, params: ParamValues, inputs: Record<st
   return Math.min(param.max, Math.max(param.min, base + depthSpan(port, param, amount) * signalNow(cables)));
 }
 
+/** Whether an input's knob sets nothing but how strongly its cable acts, rather than a value the cable adds to. */
+const onlyScalesCable = (port?: PortSpec) => !!port?.modulation && !port.depthParam;
+
 /** Values that make a module ring, clip or run away get flagged in amber. */
 function isWarning(def: ModuleDefinition, params: ParamValues) {
   return def.type === 'delay' && num(params.feedback) >= DELAY_FEEDBACK_WARNING;
@@ -466,6 +469,7 @@ function RowControl({
       }
       live={live}
       selected={cables.some((c) => c.selected)}
+      idle={!patched && !!param && onlyScalesCable(port)}
       warn={warn}
     />
   );
