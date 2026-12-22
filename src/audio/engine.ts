@@ -7,7 +7,7 @@ import { insideId } from './compile';
 import { diffGraph, EMPTY_GRAPH, eventRanks, findPort, validEdges, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
 import { getModule } from './modules';
 import { depthSpan } from './patchable';
-import type { ModuleDefinition, ModuleEvent, ModuleInstance, ModuleStatus, NumberParamSpec, ParamValues, PortSpec } from './types';
+import type { ModuleDefinition, ModuleEvent, ModuleInstance, ModuleStatus, NumberParamSpec, ParamValues, PitchReading, PortSpec } from './types';
 import { glide, num, withDefaults } from './util';
 import { WORKLET_URLS } from './worklets';
 
@@ -220,6 +220,11 @@ export class AudioEngine {
 
   getStatus(nodeId: string): ModuleStatus | undefined {
     return this.modules.get(nodeId)?.instance.getStatus?.();
+  }
+
+  /** Where a module's pitch has been, if it has one. Null before the engine starts. */
+  getPitch(nodeId: string, since: number): PitchReading | null {
+    return this.modules.get(nodeId)?.instance.getPitch?.(since) ?? null;
   }
 
   private apply() {
