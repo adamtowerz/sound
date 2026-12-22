@@ -352,6 +352,17 @@ body,
   white-space: nowrap;
 }
 
+/* Set, but with nothing to act on. Colours, not opacity: see Knob. */
+.knob.idle .knob-value-arc,
+.knob.idle .knob-pointer {
+  stroke: #3a424c;
+}
+
+.knob.idle .knob-label,
+.knob.idle .knob-value {
+  color: #4a535e;
+}
+
 .knob.selected .knob-label,
 .knob.selected .knob-value {
   color: var(--selection);

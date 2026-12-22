@@ -57,8 +57,11 @@ passed to `<Tldraw licenseKey=…>`.
   one cable both steps and lines up whatever it drives (RESET also sends the
   reset alone). Everything that steps is clocked from it, so it all stays in
   time.
+- **Move an oscillator's pitch** with a cable into PITCH MOD; its knob is how far,
+  in Hz, and is dimmed while there's no cable for it to act on. An envelope makes
+  a drop (a kick drum), a slow LFO vibrato, another oscillator FM synthesis.
 - **Watch an oscillator's pitch** under its waveform: the last second and a half,
-  one line per note, including what cables into FM and DETUNE are doing to it.
+  one line per note, including what cables into PITCH MOD and DETUNE are doing to it.
   Modulation too fast to follow is shaded over the range it covers.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
   into it): click a cell to add a note to that step (several in one
