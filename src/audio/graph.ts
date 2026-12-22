@@ -24,6 +24,8 @@ export interface GraphEdge {
 export interface AudioGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  /** For each macro, the node to listen to when it's soloed or metered: its first audio output. */
+  monitors?: Record<string, string>;
 }
 
 export interface GraphDiff {
@@ -105,7 +107,7 @@ export function validEdges(graph: AudioGraph): AudioGraph {
     const t = types.get(e.target);
     return s !== undefined && t !== undefined && canConnect(s, e.sourceHandle, t, e.targetHandle);
   });
-  return edges.length === graph.edges.length ? graph : { nodes: graph.nodes, edges };
+  return edges.length === graph.edges.length ? graph : { ...graph, edges };
 }
 
 /**

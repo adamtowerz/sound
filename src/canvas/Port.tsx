@@ -1,6 +1,6 @@
 import { useEditor, useValue, type TLShapeId } from 'tldraw';
 import type { PortSpec } from '../audio/types';
-import { getModuleLayout } from './layout';
+import type { PortLayout } from './layout';
 import { portState } from './ports';
 
 /** The signal type a socket shows: plug shape, not colour, tells them apart. */
@@ -11,7 +11,7 @@ export function plugType(port: PortSpec) {
 
 interface Props {
   shapeId: TLShapeId;
-  moduleType: string;
+  layout: PortLayout;
   port: PortSpec;
   /** Inputs: a cable is plugged in. */
   patched?: boolean;
@@ -26,9 +26,8 @@ interface Props {
  * typed plug when patched (● audio, ○ CV, ■ gate); outputs are jacks on the
  * right edge, labelled outside, above the cable. Pressing one starts a wire.
  */
-export function Port({ shapeId, moduleType, port, patched, selected, fanout = 0 }: Props) {
+export function Port({ shapeId, layout, port, patched, selected, fanout = 0 }: Props) {
   const editor = useEditor();
-  const layout = getModuleLayout(moduleType).ports[port.id];
 
   const state = useValue(
     'port state',

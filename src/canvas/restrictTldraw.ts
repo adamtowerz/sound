@@ -1,5 +1,6 @@
 import type { Editor, TLUiOverrides } from 'tldraw';
 import { clipSelection, turnClips, unclipSelection } from './clipActions';
+import { makeMacro } from './makeMacro';
 
 /**
  * The canvas is for modules, wires and clips only, so tldraw's drawing tools, shape
@@ -42,6 +43,8 @@ export const overrides: TLUiOverrides = {
     };
     actions['unclip-cables'] = { id: 'unclip-cables', label: 'Unclip cables', kbd: 'shift+c', onSelect: () => unclipSelection(editor) };
     actions['turn-clip'] = { id: 'turn-clip', label: 'Turn clip', kbd: 'r', onSelect: () => turnClips(editor) };
+    // The usual shortcut for grouping.
+    actions['make-macro'] = { id: 'make-macro', label: 'Turn into macro', kbd: 'cmd+g,ctrl+g', onSelect: () => void makeMacro(editor) };
     return actions;
   },
 };

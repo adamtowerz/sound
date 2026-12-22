@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CompressorCore, KNEE_DB, outputLevel, toDb } from './dsp/compressor';
+import { CompressorCore, KNEE_DB, liftedLevel, MAX_LIFT, outputLevel, toDb } from './dsp/compressor';
 import { getModule } from './modules';
 import { buildRows } from '../canvas/layout';
 
@@ -73,5 +73,41 @@ describe('compressor', () => {
     const knobs = rows.filter((r) => r.param);
     expect(knobs.map((r) => r.param!.id)).toEqual(['threshold', 'ratio', 'attack', 'release']);
     expect(knobs.every((r) => r.port)).toBe(true);
+  });
+});
+
+describe('upward compressor', () => {
+  it('leaves loud signals alone and divides the distance below the threshold by the ratio', () => {
+    expect(liftedLevel(-10, -30, 4)).toBe(-10);
+    expect(liftedLevel(-50, -30, 4)).toBeCloseTo(-35);
+  });
+
+  it('has a most it turns up by, and leaves silence alone', () => {
+    expect(liftedLevel(-60, 0, 20)).toBeCloseTo(-60 + MAX_LIFT);
+    expect(liftedLevel(-100, -30, 4)).toBe(-100);
+  });
+
+  it('settles at the curve, and says how far up it is', () => {
+    const c = new CompressorCore(SR, true);
+    const [out, lift] = [new Float32Array(SR * 2), new Float32Array(SR * 2)];
+    c.process([dc(-50, SR * 2)], [out], params({ threshold: -30 }), undefined, lift);
+    expect(toDb(out[SR * 2 - 1])).toBeCloseTo(-35, 1);
+    expect(lift[SR * 2 - 1]).toBeCloseTo(15 / MAX_LIFT, 2);
+  });
+
+  it('is not fooled by a loud low note crossing zero', () => {
+    const c = new CompressorCore(SR, true);
+    const tone = Float32Array.from({ length: SR }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 50 * i) / SR));
+    const out = new Float32Array(SR);
+    c.process([tone], [out], params({ threshold: -30, attack: 0.05, release: 0.28 }));
+    expect(Math.abs(c.reduction)).toBeLessThan(0.1);
+  });
+
+  it('does not blast the first note after a gap', () => {
+    const c = new CompressorCore(SR, true);
+    c.process([new Float32Array(SR)], [new Float32Array(SR)], params({ threshold: -30 }));
+    const out = new Float32Array(100);
+    c.process([dc(-10, 100)], [out], params({ threshold: -30 }));
+    expect(toDb(out[0])).toBeCloseTo(-10, 0);
   });
 });

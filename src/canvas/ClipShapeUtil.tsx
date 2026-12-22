@@ -1,13 +1,14 @@
 import { HTMLContainer, Rectangle2d, ShapeUtil, T, useEditor, useIsEditing, useValue, type Editor, type RecordProps, type TLShape, type TLShapeId } from 'tldraw';
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
-import { getModule } from '../audio/modules';
 import type { PortSpec } from '../audio/types';
 import { useFrame } from '../ui/frames';
 import { COLORS, latest, levels, samples, setupCanvas } from '../ui/signal';
 import { CLIP_PITCH, type ClipAxis } from './cable';
 import { getClipWires, pulledWire } from './clips';
+import { describeModule } from './macros';
 import { plugType } from './Port';
+import { nodeIdOf } from './scope';
 import { getWireBindings } from './WireBindingUtil';
 
 declare module 'tldraw' {
@@ -82,10 +83,11 @@ interface Strand {
   wireId: TLShapeId;
   type: 'audio' | 'cv' | 'gate';
   kind: string;
-  sourceId?: TLShapeId;
+  /** As the engine knows it. */
+  sourceId?: string;
   sourcePort?: string;
   sourceName: string;
-  target?: { id: TLShapeId; port: string };
+  target?: { id: string; port: string };
   name: string;
 }
 
@@ -97,7 +99,7 @@ function getStrands(editor: Editor, clip: TLShapeId): Strand[] {
     const { start, end } = getWireBindings(editor, wireId);
     const side = (binding: typeof start, ports: 'inputs' | 'outputs') => {
       const shape = binding && editor.getShape(binding.toId);
-      const def = shape && editor.isShapeOfType(shape, 'module') ? getModule(shape.props.moduleType) : undefined;
+      const def = shape && editor.isShapeOfType(shape, 'module') ? describeModule(shape).def : undefined;
       return { def, port: def?.[ports].find((p: PortSpec) => p.id === binding?.props.portId) };
     };
     const from = side(start, 'outputs');
@@ -108,10 +110,10 @@ function getStrands(editor: Editor, clip: TLShapeId): Strand[] {
       wireId,
       type,
       kind,
-      sourceId: start?.toId,
+      sourceId: start && nodeIdOf(editor, start.toId),
       sourcePort: start?.props.portId,
       sourceName: from.def?.label ?? '',
-      target: end && { id: end.toId, port: end.props.portId },
+      target: end && { id: nodeIdOf(editor, end.toId), port: end.props.portId },
       name: `${from.def?.label ?? '…'} → ${to.def?.label ?? '…'} ${portName(to.port)}`,
     };
   });
@@ -168,7 +170,7 @@ function Clip({ clip }: { clip: ClipShape }) {
       {open && !editing && strands.length > 0 && (
         <div className="clip-scope" style={{ left: axis === 'horizontal' ? 0 : width / 2 + 6, top: height / 2 + (axis === 'horizontal' ? (label ? 24 : 8) : 12), transform: axis === 'horizontal' ? 'translateX(-50%)' : undefined }}>
           {strands.map((s) => (
-            <StrandRow key={s.wireId} clipId={clip.id} strand={s} />
+            <StrandRow key={s.wireId} clipId={nodeIdOf(editor, clip.id)} strand={s} />
           ))}
         </div>
       )}
@@ -217,7 +219,7 @@ function ClipName({ clip, placeholder, style }: { clip: ClipShape; placeholder: 
 const TRACE = { width: 72, height: 14 };
 
 /** One cable's line in the clip's scope: what it joins, and what it's carrying. */
-function StrandRow({ clipId, strand }: { clipId: TLShapeId; strand: Strand }) {
+function StrandRow({ clipId, strand }: { clipId: string; strand: Strand }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const history = useRef<number[]>([]);
 

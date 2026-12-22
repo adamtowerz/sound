@@ -43,11 +43,17 @@ passed to `<Tldraw licenseKey=…>`.
 - **Disable modules** from the same menu, one or a whole selection at once (and
   Enable to bring them back). Their headers go grey. A disabled module that
   works on a signal passes it through untouched (Filter, Amp, Delay, Reverb,
-  Compressor, Limiter, Rate, Valve); a Crossover sends it all out of MID, and
+  either Compressor, Limiter, Rate, Valve); a Crossover sends it all out of MID, and
   an Arranger sends its clock down every lane. Anything that makes a signal
   goes quiet: Oscillator, Noise, LFO and Envelope put out 0, Clock, Keys and
   Sequencer send nothing, and Output is silent. Sequencers and clocks keep
-  counting while disabled, so they come back in time.
+  counting while disabled, so they come back in time. A macro is disabled as
+  one: its first input of each kind (sound, notes, clock) goes straight to its
+  first output of that kind, and its other outputs go quiet.
+- **Focus audio** on a module from its right-click menu to keep hearing it
+  whatever you select. It gets a purple edge, and "Audio on" at the top right
+  becomes "Audio focused"; click that to go to the module. Unfocus audio, in the
+  same menu, goes back to soloing what's selected.
 - **Turn knobs** by dragging vertically (Shift for fine control); double-click
   to reset; click an option knob to step through its options. A patched cable
   acts on top of its row's knob: the knob still sets the base value, a dot
@@ -65,6 +71,9 @@ passed to `<Tldraw licenseKey=…>`.
   one cable both steps and lines up whatever it drives (RESET also sends the
   reset alone). Everything that steps is clocked from it, so it all stays in
   time.
+- **Watch an oscillator's pitch** under its waveform: the last second and a half,
+  one line per note, including what cables into FM and DETUNE are doing to it.
+  Modulation too fast to follow is shaded over the range it covers.
 - **Sequence** melodies and chords with the Sequencer (patch a Clock's CLK
   into it): click a cell to add a note to that step (several in one
   step play together as a chord), dragging right to hold it for longer. Drag a
@@ -95,6 +104,9 @@ passed to `<Tldraw licenseKey=…>`.
   over the last few seconds against the threshold, with the part being turned
   down highlighted; below, the curve with the signal's live position, and the
   settings in words. Makeup gain: an Amp after it.
+- **Bring up quiet parts** with the Upward compressor, the Compressor's
+  opposite: below THRESHOLD, every RATIO dB further down comes out as 1 dB (up
+  to 24 dB louder; silence is left alone). LIFT puts out how far it's turning up.
 - **Limit** with the Limiter: nothing gets out above CEILING. It hears peaks
   LOOK-AHEAD early (and runs that much late), so it eases down before they
   arrive, and comes back up over RELEASE. To make something louder, turn it up
@@ -103,6 +115,19 @@ passed to `<Tldraw licenseKey=…>`.
   frequencies. Patched back into one input, untouched bands add up to the sound
   that went in. For multiband compression put a Compressor on each: the
   *Multiband compressor* patch is that, with makeup gain and a Limiter.
+- **Make a macro**, one node with a patch inside: select some modules and
+  choose *Turn into macro* (right-click, or ⌘G). Its sockets are worked out from
+  the cables that crossed the edge of the selection, and it sounds the same.
+  Or start from *New macro* in the palette. Click a macro's picture to open it
+  (Esc closes); its header drags and selects it like any module. Inside, the
+  palette also has the nodes that make up its interface: *Audio*, *Notes* and
+  *Clock in* and *out*, and *Control in*, which is a knob with a modulation
+  socket. They appear on the macro in the order they're in from top to bottom,
+  under the names you give them. A control's knob resets to wherever it was
+  last set from inside. Macros can hold macros, and each copy is its own.
+- **OTT** is a macro in the palette: extreme three-band compression, upward and
+  downward. DEPTH is how much of it; LOW, MID and HIGH are the bands' gains,
+  with unity half way. Open it to see how it's made, or change it.
 - **Add space** with the Reverb: SIZE is how big the room is (tiny rings like a
   pipe), DECAY how long the tail takes to fade by 60 dB, DAMP the frequency
   above which it fades sooner. Its output is stereo. Its band shows how a click
@@ -137,6 +162,7 @@ src/
     modules/        One file per module type (definition + Web Audio implementation)
     worklets/       AudioWorklet processors (audio-thread DSP)
     graph.ts        Pure patch diffing and connection rules (unit tested)
+    compile.ts      Flattens macros into the one graph the engine builds (pure, unit tested)
     engine.ts       AudioContext owner; applies graph diffs, routes notes, preview bus
   canvas/           tldraw integration
     ModuleShapeUtil A `module` shape: renders any module from its definition
@@ -146,6 +172,10 @@ src/
     ClipShapeUtil   A `clip` shape: holds a bundle of wires at a fixed pitch
     clips.ts        Which wires run through which clips, and their routes
     cable.ts        Cable geometry: paths and clip slots (pure, unit tested)
+    macros.ts       What a macro looks like from outside: sockets, layout, miniature
+    makeMacro.ts    Turning a selection into a macro
+    openMacros.ts   Open macros, and saving what's done in them
+    builtInMacros.ts The macros in the palette
     patches.ts      Ready-made patches, and adding one to the canvas
     layout.ts       Fixed module layout (rows, ports, data band), so port positions are computable
     connections.ts  What's plugged into a module, for its sockets, knobs and jacks
@@ -165,6 +195,16 @@ port-to-port connections) and hands it to the engine, which diffs it against
 what it has built and applies only the difference: create/dispose modules, set
 changed params, connect/disconnect edges. Dragging modules around costs
 nothing audio-wise.
+
+**Macros are compiled away.** A macro is a module shape whose `macro` prop holds
+the records of its own canvas, so undo, copying and saving need nothing special.
+`compile.ts` flattens the document into one graph before the engine sees it: a
+macro's modules get ids that start with its own (`macro/module`), and a socket's
+id is the id of the interface node behind it. Notes and ticks are routed straight
+past interface nodes, so they arrive in the same order as without the macro. An
+open macro is a second tldraw editor over the first, which saves into the
+macro's prop once a frame while you edit; all of that is one undo step outside.
+Only the canvas on top animates.
 
 **Module layout is computed, not measured.** tldraw needs a shape's geometry
 synchronously, so module sections have fixed heights (`canvas/layout.ts`,
@@ -208,7 +248,8 @@ file to `src/audio/modules/` and listing it in `modules/index.ts`.
 **Disabling is the engine's job.** A module only says which input stands in for
 each output (`ModuleDefinition.bypass`); outputs it doesn't list go quiet. The
 engine keeps the module running behind a switch (`Switches` in `engine.ts`):
-audio is crossfaded, and events are held back or forwarded.
+audio is crossfaded, and events are held back or forwarded. A macro's insides
+are left running too: `compile.ts` switches it at its outputs.
 
 **Three kinds of signal.** `audio` ports are Web Audio connections, used for
 both sound and modulation (modulation inputs go through a gain node that sets
@@ -231,7 +272,8 @@ the engine delivers every event to higher-ranked targets first.
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
 bus. With exactly one module selected, its first audio output is tapped onto
 the preview bus and the main bus is ducked. Both buses pass through a limiter
-before the speakers. Every module also shows a live scope of its output.
+before the speakers. A module with audio focus (`src/canvas/audioFocus.ts`) is
+previewed instead of the selected one, until it's unfocused or deleted. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 

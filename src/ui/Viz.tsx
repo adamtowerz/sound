@@ -13,6 +13,7 @@ import { drawReverb } from './reverbViz';
 import { drawCompressor, drawLimiter, type CompressorHistory } from './compressorViz';
 import { CrossoverPicture } from './crossoverViz';
 import { useFrame } from './frames';
+import { PitchTrace } from './pitchViz';
 import { drawSpectrum } from './spectrum';
 import { COLORS, latest, levels, meterUnit, samples, setFont, setupCanvas, wantsResize } from './signal';
 
@@ -44,6 +45,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
   const peakHold = useRef({ value: 0, at: 0 });
   const lastPassed = useRef(0);
   const compressorHistory = useRef<CompressorHistory>([]);
+  const pitch = useRef(new PitchTrace());
   const crossover = useRef<CrossoverPicture | null>(null);
   const filterBufs = useRef<{ freqs: Float32Array<ArrayBuffer>; mag: Float32Array<ArrayBuffer>; spectrum?: Float32Array<ArrayBuffer> } | null>(null);
   const paramsRef = useRef(params);
@@ -66,6 +68,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
     if (now - lastPoint.current > FORGET_MS) {
       history.current.fill(0);
       compressorHistory.current.length = 0;
+      pitch.current.clear();
       points = 1;
       lastPoint.current = now;
     } else {
@@ -104,28 +107,16 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
     };
 
     switch (kind) {
-      case 'scope': {
-        centreLine(g, width, height);
-        if (!analyser) break;
-        const data = samples(analyser);
-        const span = analyser.fftSize / 2;
-        let start = 0;
-        for (let i = 1; i < data.length - span; i++) {
-          if (data[i - 1] <= 0 && data[i] > 0) {
-            start = i;
-            break;
-          }
-        }
-        g.strokeStyle = COLORS.text;
-        g.lineWidth = 1.2;
-        g.beginPath();
-        for (let i = 0; i < span; i++) {
-          const x = (i / span) * width;
-          const y = height / 2 - Math.max(-1, Math.min(1, data[start + i])) * (height / 2 - 6);
-          if (i) g.lineTo(x, y);
-          else g.moveTo(x, y);
-        }
-        g.stroke();
+      case 'scope':
+        drawScope(g, width, height, analyser);
+        break;
+
+      case 'oscillator': {
+        const split = Math.round(height * 0.58);
+        drawScope(g, width, split, analyser);
+        const reading = engine.status === 'running' ? engine.getPitch(nodeId, pitch.current.since) : null;
+        if (reading) pitch.current.add(reading);
+        pitch.current.draw(g, split, width, height - split, num(p.frequency));
         break;
       }
 
@@ -235,7 +226,7 @@ export function Viz({ kind, nodeId, moduleType, params, liveValue, width, height
         // Before the audio thread has reported, draw the knobs' settings with no signal.
         const levels = { input: -Infinity, output: -Infinity, level: -Infinity, reduction: 0, threshold: num(p.threshold), ratio: num(p.ratio) };
         const running = engine.status === 'running';
-        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained }, compressorHistory.current, running ? points : 0);
+        drawCompressor(g, width, height, { ...levels, ...(running ? s : {}), sidechained: !!s?.sidechained, upward: moduleType === 'upward' }, compressorHistory.current, running ? points : 0);
         break;
       }
 
@@ -381,4 +372,29 @@ function meter(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
     g.fillStyle = !on && !isHold ? COLORS.meterOff : s >= segments - 1 ? COLORS.alarm : s >= segments - 4 ? COLORS.warning : COLORS.text;
     g.fillRect(x, y + h - (s + 1) * seg + 1, w, seg - 1.5);
   }
+}
+
+/** The waveform right now, starting where it rises through zero so a steady tone stands still. */
+function drawScope(g: CanvasRenderingContext2D, width: number, height: number, analyser: AnalyserNode | null) {
+  centreLine(g, width, height);
+  if (!analyser) return;
+  const data = samples(analyser);
+  const span = analyser.fftSize / 2;
+  let start = 0;
+  for (let i = 1; i < data.length - span; i++) {
+    if (data[i - 1] <= 0 && data[i] > 0) {
+      start = i;
+      break;
+    }
+  }
+  g.strokeStyle = COLORS.text;
+  g.lineWidth = 1.2;
+  g.beginPath();
+  for (let i = 0; i < span; i++) {
+    const x = (i / span) * width;
+    const y = height / 2 - Math.max(-1, Math.min(1, data[start + i])) * (height / 2 - 6);
+    if (i) g.lineTo(x, y);
+    else g.moveTo(x, y);
+  }
+  g.stroke();
 }

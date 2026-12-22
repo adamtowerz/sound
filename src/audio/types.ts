@@ -3,6 +3,8 @@
  * (what actually makes sound). Nothing in this file depends on React.
  */
 
+import type { Range } from './dsp/pitch';
+
 /**
  * - `audio`: a Web Audio signal. Used both for sound and for modulation
  *   (CV-style), so an LFO output can be wired into a filter's cutoff input.
@@ -33,6 +35,8 @@ export interface PortSpec {
    * e.g. Hz of cutoff swing; `range` means a fraction of its min–max range.
    */
   depthUnit?: 'param' | 'range';
+  /** On a macro's interface nodes: the side facing out of the macro, which has no socket on the canvas. */
+  outside?: boolean;
 }
 
 export interface NumberParamSpec {
@@ -106,6 +110,8 @@ export interface ModuleInstance {
   setPatched?(inputs: ReadonlySet<string>): void;
   /** Transient commands from the UI that aren't saved, e.g. play/stop. */
   command?(name: string): void;
+  /** For sources with a pitch: where it's been since the audio time `since` (0: just now). */
+  getPitch?(since: number): PitchReading;
   /** Live state for the UI to display, e.g. the current step. */
   getStatus?(): ModuleStatus;
   /**
@@ -115,6 +121,13 @@ export interface ModuleInstance {
    */
   audioParams?: Record<string, AudioParam>;
   dispose(): void;
+}
+
+export interface PitchReading {
+  /** Each voice's pitch in each step (see dsp/pitch.ts), oldest first. */
+  steps: Range[][];
+  /** The audio time they run up to: the `since` to ask from next. */
+  until: number;
 }
 
 export interface ModuleStatus {
@@ -132,7 +145,7 @@ export interface ModuleContext {
   emit(port: string, event: ModuleEvent): void;
 }
 
-export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output';
+export type ModuleCategory = 'source' | 'modulator' | 'processor' | 'control' | 'output' | 'interface';
 
 export interface ModuleDefinition {
   type: string;

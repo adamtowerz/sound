@@ -9,12 +9,10 @@ import {
   useValue,
   type RecordProps,
   type TLShape,
-  type TLShapeId,
 } from 'tldraw';
 import { useRef, type PointerEvent } from 'react';
 import { engine } from '../audio/engine';
 import { depthSpan } from '../audio/patchable';
-import { getModule } from '../audio/modules';
 import type { ModuleDefinition, ParamValue, ParamValues } from '../audio/types';
 import { num } from '../audio/util';
 import { Keyboard } from '../ui/Keyboard';
@@ -26,12 +24,23 @@ import { useFrame } from '../ui/frames';
 import { activityColor, COLORS, formatDb, latest, levels, meterUnit } from '../ui/signal';
 import { useEngineStatus, useIsPreviewing } from '../ui/useEngine';
 import { DELAY_FEEDBACK_WARNING, Viz } from '../ui/Viz';
+import { audioFocus, holdsAudioFocus } from './audioFocus';
 import { useModuleConnections, type InputConnection } from './connections';
-import { getModuleLayout, HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type RowLayout } from './layout';
+import { HEADER_HEIGHT, KNOB_Y, PORT_RADIUS, ROW_HEIGHT, type RowLayout } from './layout';
+import { MacroBand, SocketBand } from './MacroBand';
+import { describeModule, moduleCount, setModuleParams, type MacroContent } from './macros';
 import { Port } from './Port';
+import { nodeIdOf } from './scope';
+
 declare module 'tldraw' {
   export interface TLGlobalShapePropsMap {
-    module: { moduleType: string; params: ParamValues; disabled?: boolean };
+    module: {
+      moduleType: string;
+      params: ParamValues;
+      /** What's inside, if it's a macro (see macros.ts). */
+      macro?: MacroContent;
+      disabled?: boolean;
+    };
   }
 }
 
@@ -45,6 +54,8 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
     params: T.dict(T.string, T.or(T.number, T.string)),
     // Optional, so documents saved before it existed still load.
     disabled: T.boolean.optional(),
+    // The records inside were checked by the canvas they were made on.
+    macro: T.object({ name: T.string, shapes: T.arrayOf(T.any), bindings: T.arrayOf(T.any) }).optional() as T.Validatable<MacroContent | undefined>,
   };
 
   getDefaultProps(): ModuleShape['props'] {
@@ -71,7 +82,7 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
   }
 
   getGeometry(shape: ModuleShape) {
-    const layout = getModuleLayout(shape.props.moduleType);
+    const { layout } = describeModule(shape);
     // Port hit areas stick out past the body; flagging them as labels keeps
     // them out of the selection bounds (a trick from tldraw's workflow kit).
     const ports = Object.values(layout.ports).map(
@@ -96,7 +107,9 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
 
   getIndicatorPath(shape: ModuleShape) {
     const path = new Path2D();
-    const { width, height } = getModuleLayout(shape.props.moduleType);
+    // tldraw would draw its blue outline over the purple edge.
+    if (audioFocus.get() === nodeIdOf(this.editor, shape.id)) return path;
+    const { width, height } = describeModule(shape).layout;
     path.rect(0, 0, width, height);
     return path;
   }
@@ -104,10 +117,13 @@ export class ModuleShapeUtil extends ShapeUtil<ModuleShape> {
 
 function ModuleView({ shape }: { shape: ModuleShape }) {
   const editor = useEditor();
-  const def = getModule(shape.props.moduleType);
-  const layout = getModuleLayout(shape.props.moduleType);
+  const { def, layout, params } = describeModule(shape);
+  const nodeId = nodeIdOf(editor, shape.id);
   const selected = useValue('only selected', () => editor.getOnlySelectedShapeId() === shape.id, [editor, shape.id]);
-  const previewing = useIsPreviewing(shape.id);
+  const previewing = useIsPreviewing(nodeId);
+  const focus = useValue('audio focus', () => (audioFocus.get() === nodeId ? 'focused' : holdsAudioFocus(nodeId) ? 'holds-focus' : ''), [nodeId]);
+  // With no blue outline to show it, a focused module in a selection of several needs to know too.
+  const focusedSelected = useValue('focused selected', () => audioFocus.get() === nodeId && editor.getSelectedShapeIds().includes(shape.id), [editor, nodeId, shape.id]);
   const connections = useModuleConnections(editor, shape.id);
   useEngineStatus(); // re-render once the engine (and its analysers) exist
 
@@ -119,13 +135,11 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
     );
   }
 
-  const params = shape.props.params;
-  // Read the latest params rather than this render's, so rapid edits (e.g.
-  // painting sequencer steps) don't overwrite each other.
   const setParam = (id: string, value: ParamValue) => {
-    const current = editor.getShape(shape.id);
-    if (!current || !editor.isShapeOfType(current, 'module')) return;
-    editor.updateShape({ id: shape.id, type: 'module', props: { params: { ...current.props.params, [id]: value } } });
+    // Set from inside, a macro's knob rests there: it's what it resets to outside.
+    const changes: ParamValues = { [id]: value };
+    if (def.type === 'controlIn' && id === 'value') changes.home = String(value);
+    setModuleParams(editor, shape.id, changes);
   };
 
   // Controls handle their own pointer input instead of starting a canvas drag,
@@ -152,34 +166,42 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
 
   return (
     <HTMLContainer
-      className={`module ${selected ? 'selected' : ''} ${warn ? 'warn' : ''} ${disabled ? 'disabled' : ''}`}
+      className={`module ${band.kind === 'macro' ? 'macro' : ''} ${selected ? 'selected' : ''} ${warn ? 'warn' : ''} ${disabled ? 'disabled' : ''}`}
       style={{ width: layout.width, height: layout.height }}
     >
-      <ModuleHeader def={def} nodeId={shape.id} params={params} liveValue={live} previewing={previewing} warn={warn} disabled={disabled} />
-      <div className="knob-column interactive" {...controlProps}>
-        {layout.rows.map((row) => (
-          <div className="row" key={row.id} style={{ top: row.y - KNOB_Y - HEADER_HEIGHT, height: ROW_HEIGHT }}>
-            <RowControl
-              row={row}
-              nodeId={shape.id}
-              params={params}
-              liveValue={live}
-              cables={row.port ? connections.inputs[row.port.id] : undefined}
-              warn={warn && row.param?.id === 'feedback'}
-              setParam={setParam}
-            />
-          </div>
-        ))}
-      </div>
+      <ModuleHeader def={def} nodeId={nodeId} params={params} liveValue={live} badge={focus === 'focused' ? 'Focus' : previewing ? 'Solo' : undefined} warn={warn} disabled={disabled} parts={shape.props.macro && moduleCount(shape.props.macro)} />
+      {band.x > 0 && (
+        <div className="knob-column interactive" {...controlProps}>
+          {layout.rows.map((row) => (
+            <div className="row" key={row.id} style={{ top: row.y - KNOB_Y - HEADER_HEIGHT, height: ROW_HEIGHT }}>
+              <RowControl
+                row={row}
+                nodeId={nodeId}
+                params={params}
+                liveValue={live}
+                cables={row.port ? connections.inputs[row.port.id] : undefined}
+                warn={warn && row.param?.id === 'feedback'}
+                setParam={setParam}
+              />
+            </div>
+          ))}
+        </div>
+      )}
       <div className="band" style={{ left: band.x, top: band.y, width: band.width, height: band.height }}>
-        {band.kind === 'keyboard' ? (
+        {shape.props.macro ? (
+          <MacroBand shape={shape} macro={shape.props.macro} nodeId={nodeId} layout={layout} />
+        ) : band.kind === 'socket' ? (
+          <div className="interactive band-ui" onPointerDownCapture={controlProps.onPointerDownCapture} onPointerDown={controlProps.onPointerDown}>
+            <SocketBand shape={shape} params={params} setParam={setParam} />
+          </div>
+        ) : band.kind === 'keyboard' ? (
           <div className="interactive band-ui" {...controlProps}>
-            <Keyboard nodeId={shape.id} octave={Number(params.octave)} listen={selected} />
+            <Keyboard nodeId={nodeId} octave={Number(params.octave)} listen={selected} />
           </div>
         ) : band.kind === 'sequencer' ? (
           <div className="interactive band-ui" {...controlProps}>
             <SequencerGrid
-              nodeId={shape.id}
+              nodeId={nodeId}
               pattern={String(params.pattern ?? '')}
               octave={Number(params.octave)}
               onChange={(pattern) => setParam('pattern', pattern)}
@@ -188,7 +210,7 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
         ) : band.kind === 'arranger' ? (
           <div className="interactive band-ui" {...controlProps}>
             <ArrangerGrid
-              nodeId={shape.id}
+              nodeId={nodeId}
               sequence={String(params.sequence ?? '')}
               length={Math.round(num(params.length ?? 16))}
               onChange={(v) => setParam('sequence', v)}
@@ -196,30 +218,31 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
           </div>
         ) : band.kind === 'clock' ? (
           <div className="interactive band-ui" {...controlProps}>
-            <ClockView nodeId={shape.id} />
+            <ClockView nodeId={nodeId} />
           </div>
         ) : (
-          <Viz kind={band.kind} nodeId={shape.id} moduleType={def.type} params={params} liveValue={live} width={band.width} height={band.height} />
+          <Viz kind={band.kind} nodeId={nodeId} moduleType={def.type} params={params} liveValue={live} width={band.width} height={band.height} />
         )}
       </div>
-      {def.inputs.map((port) => {
+      {focus && <FocusRing holds={focus === 'holds-focus'} selected={focusedSelected} />}
+      {def.inputs.filter((p) => !p.outside).map((port) => {
         const conns = connections.inputs[port.id] ?? [];
         return (
           <Port
             key={port.id}
             shapeId={shape.id}
-            moduleType={def.type}
+            layout={layout.ports[port.id]}
             port={port}
             patched={conns.length > 0}
             selected={conns.some((c) => c.selected)}
           />
         );
       })}
-      {def.outputs.map((port) => (
+      {def.outputs.filter((p) => !p.outside).map((port) => (
         <Port
           key={port.id}
           shapeId={shape.id}
-          moduleType={def.type}
+          layout={layout.ports[port.id]}
           port={port}
           fanout={connections.fanout[port.id]}
           selected={connections.selectedOutputs.includes(port.id)}
@@ -227,6 +250,16 @@ function ModuleView({ shape }: { shape: ModuleShape }) {
       ))}
     </HTMLContainer>
   );
+}
+
+/**
+ * The purple edge of the module with audio focus, or around a macro that holds
+ * it. As thick on screen at any zoom, like tldraw's selection outline.
+ */
+function FocusRing({ holds, selected }: { holds: boolean; selected: boolean }) {
+  const editor = useEditor();
+  const zoom = useValue('zoom', () => editor.getZoomLevel(), [editor]);
+  return <div className={`focus-ring ${holds ? 'around' : ''}`} style={{ borderWidth: (selected ? 2.5 : 1.5) / zoom }} />;
 }
 
 /** The combined value of the signals on some cables right now. */
@@ -266,7 +299,7 @@ function isWarning(def: ModuleDefinition, params: ParamValues) {
 }
 
 /** Status light, name, and one live readout. */
-function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, disabled }: { def: ModuleDefinition; nodeId: TLShapeId; params: ParamValues; liveValue(id: string): number; previewing: boolean; warn: boolean; disabled: boolean }) {
+function ModuleHeader({ def, nodeId, params, liveValue, badge, warn, disabled, parts }: { def: ModuleDefinition; nodeId: string; params: ParamValues; liveValue(id: string): number; badge?: string; warn: boolean; disabled: boolean; parts?: number }) {
   const led = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
   const paramsRef = useRef(params);
@@ -283,11 +316,12 @@ function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, disabl
     const status = engine.getStatus(nodeId);
     let activity = analyser ? meterUnit(levels(analyser).rms) : 0;
     if (['sequencer', 'arranger', 'clock', 'rate'].includes(def.type)) activity = status?.playing ? 1 : 0;
+    if (def.category === 'interface' && !analyser) activity = engine.isGateOpen(nodeId, 'in') ? 1 : 0;
     if (def.type === 'valve') activity = status?.values?.open ? 1 : 0;
     if (disabled) activity = 0;
     const color = warn ? COLORS.warning : activityColor('#3A424C', COLORS.bright, activity * 1.4);
     if (led.current && color !== light.current) led.current.style.background = light.current = color;
-    const value = disabled ? 'Disabled' : readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
+    const value = disabled ? 'Disabled' : parts !== undefined ? `${parts} ${parts === 1 ? 'module' : 'modules'}` : readout(def, paramsRef.current, liveRef.current, nodeId, analyser);
     if (text.current && text.current.textContent !== value) text.current.textContent = value;
   });
 
@@ -295,13 +329,13 @@ function ModuleHeader({ def, nodeId, params, liveValue, previewing, warn, disabl
     <header title={def.description}>
       <span className="led" ref={led} />
       <span className="title">{def.label}</span>
-      {previewing && <span className="badge">Solo</span>}
+      {badge && <span className="badge">{badge}</span>}
       <span className="readout" ref={text} />
     </header>
   );
 }
 
-function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) => number, nodeId: TLShapeId, analyser: AnalyserNode | null): string {
+function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) => number, nodeId: string, analyser: AnalyserNode | null): string {
   const spec = (id: string) => def.params.find((s) => s.id === id);
   const fmt = (id: string, value = p[id]) => {
     const s = spec(id);
@@ -316,6 +350,9 @@ function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) 
     case 'lfo': return fmt('rate');
     case 'envelope': return analyser ? latest(analyser).toFixed(2) : '0.00';
     case 'filter': return `fc ${fmt('cutoff', liveValue('cutoff'))}`;
+    case 'controlIn': return analyser ? latest(analyser).toFixed(2) : fmt('value');
+    case 'audioIn':
+    case 'audioOut':
     case 'amp': return analyser ? formatDb(levels(analyser).rms) : '−∞ dB';
     case 'reverb': return `Decay ${num(p.decay).toFixed(1)} s`;
     case 'delay': return `Feedback ${num(p.feedback).toFixed(2)}`;
@@ -333,6 +370,10 @@ function readout(def: ModuleDefinition, p: ParamValues, liveValue: (id: string) 
       return `Step ${s.step + 1} → ${lanes || 'rest'}`;
     }
     case 'crossover': return `${fmt('lowSplit', liveValue('lowSplit'))} / ${fmt('highSplit', liveValue('highSplit'))}`;
+    case 'upward': {
+      const r = -(engine.getStatus(nodeId)?.values?.reduction ?? 0);
+      return `Lift ${r > 0.05 ? '+' : ''}${Math.max(0, r).toFixed(1)} dB`;
+    }
     case 'limiter':
     case 'compressor': {
       const r = engine.getStatus(nodeId)?.values?.reduction ?? 0;
@@ -370,7 +411,7 @@ function RowControl({
   setParam,
 }: {
   row: RowLayout;
-  nodeId: TLShapeId;
+  nodeId: string;
   params: ParamValues;
   liveValue(id: string): number;
   /** What's plugged into the row's socket. */

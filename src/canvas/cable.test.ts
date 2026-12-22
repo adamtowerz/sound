@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cablePath, cableSegments, CLIP_PITCH, nearestOn, pointOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Member, type Point } from './cable';
+import { cablePath, cableSegments, CLIP_PITCH, clipFlow, nearestOn, pointOn, ribbonSegments, slotAnchor, slotOrder, type Anchor, type ClipAxis, type Member, type Point } from './cable';
 
 const port = (x: number, y: number): Anchor => ({ x, y, dx: 1, dy: 0 });
 
 /** The full path of every member through one clip. */
 function routes(members: Member[], clip: Point, axis: ClipAxis) {
   const order = slotOrder(members, clip, axis);
-  return members.map((m) => cableSegments([port(m.source.x, m.source.y), slotAnchor(clip, axis, order.indexOf(m.id), order.length, m.source, m.destination), port(m.destination.x, m.destination.y)]));
+  const passes = members.map((m) => ({ previous: m.source, next: m.destination }));
+  const flow = clipFlow(passes, axis);
+  return members.map((m, i) => cableSegments([port(m.source.x, m.source.y), slotAnchor(clip, axis, order.indexOf(m.id), order.length, passes[i], flow), port(m.destination.x, m.destination.y)]));
 }
 
 /** How often two cables cross after leaving the clip. */
@@ -47,13 +49,38 @@ describe('cable paths', () => {
 
 describe('clip slots', () => {
   it('hold cables at a fixed pitch around the centre', () => {
-    const ys = [0, 1, 2].map((i) => slotAnchor({ x: 0, y: 100 }, 'horizontal', i, 3, { x: -9, y: 0 }, { x: 9, y: 0 }).y);
+    const ys = [0, 1, 2].map((i) => slotAnchor({ x: 0, y: 100 }, 'horizontal', i, 3, { previous: { x: -9, y: 0 }, next: { x: 9, y: 0 } }, 1).y);
     expect(ys).toEqual([100 - CLIP_PITCH, 100, 100 + CLIP_PITCH]);
   });
 
-  it('let cables run either way', () => {
-    expect(slotAnchor({ x: 0, y: 0 }, 'horizontal', 0, 1, { x: 9, y: 0 }, { x: -9, y: 0 }).dx).toBe(-1);
-    expect(slotAnchor({ x: 0, y: 0 }, 'vertical', 0, 1, { x: 0, y: 9 }, { x: 0, y: -9 }).dy).toBe(-1);
+  it('send every cable the way the bundle goes, except one running back', () => {
+    const up = { previous: { x: -300, y: 200 }, next: { x: 300, y: -200 } };
+    const slightlyDown = { previous: { x: -300, y: -10 }, next: { x: 300, y: 10 } };
+    const back = { previous: { x: 0, y: -200 }, next: { x: 50, y: 200 } };
+    const flow = clipFlow([up, up, slightlyDown], 'vertical');
+    expect([up, slightlyDown, back].map((pass) => slotAnchor({ x: 0, y: 0 }, 'vertical', 0, 1, pass, flow).dy)).toEqual([-1, -1, 1]);
+  });
+
+  it('shape a leg the same drawn alone as in the whole cable', () => {
+    const [from, to] = [port(-300, 20), port(80, -300)];
+    const held = slotAnchor({ x: 0, y: 0 }, 'vertical', 0, 1, { previous: from, next: to }, -1);
+    expect([...cableSegments([from, held]), ...cableSegments([held, to])]).toEqual(cableSegments([from, held, to]));
+  });
+
+  // However a cable approaches, it has to run along the clip, not across it.
+  it.each(['horizontal', 'vertical'] as const)('line cables up before they reach a %s clip', (axis) => {
+    for (let a = 0; a < 360; a += 15) {
+      for (let b = 0; b < 360; b += 15) {
+        const at = (deg: number): Point => ({ x: 300 * Math.cos((deg * Math.PI) / 180), y: 300 * Math.sin((deg * Math.PI) / 180) });
+        const pass = { previous: at(a), next: at(b) };
+        const [enter, leave] = cableSegments([port(pass.previous.x, pass.previous.y), slotAnchor({ x: 0, y: 0 }, axis, 0, 1, pass, clipFlow([pass], axis)), port(pass.next.x, pass.next.y)]);
+        for (const spots of [Array.from({ length: 400 }, (_, i) => pointOn(enter, 1 - i / 400)), Array.from({ length: 400 }, (_, i) => pointOn(leave, i / 400))]) {
+          const p = spots.find((q) => Math.hypot(q.x, q.y) >= 12)!;
+          const off = axis === 'horizontal' ? Math.atan2(Math.abs(p.y), Math.abs(p.x)) : Math.atan2(Math.abs(p.x), Math.abs(p.y));
+          expect((off * 180) / Math.PI).toBeLessThan(20);
+        }
+      }
+    }
   });
 
   // Every way a bundle can leave a clip: down or up, to the right or left.
@@ -77,7 +104,7 @@ describe('clip slots', () => {
 describe('ribbons', () => {
   const clip = (axis: ClipAxis, sign: number, i: number): Anchor => {
     const at = (i - 1.5) * CLIP_PITCH;
-    return axis === 'horizontal' ? { x: 0, y: at, dx: sign, dy: 0 } : { x: at, y: 0, dx: 0, dy: sign };
+    return axis === 'horizontal' ? { x: 0, y: at, dx: sign, dy: 0, held: true } : { x: at, y: 0, dx: 0, dy: sign, held: true };
   };
   const spots = (s: ReturnType<typeof cableSegments>[number]) => Array.from({ length: 41 }, (_, i) => pointOn(s, i / 40));
 
