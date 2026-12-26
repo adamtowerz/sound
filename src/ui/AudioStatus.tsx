@@ -15,13 +15,13 @@ export function StartOverlay() {
       </button>
       {status === 'error' && <p>Audio failed to start. See the console for details.</p>}
       <p className="hint">
-        Wire modules together. Whatever reaches <b>Output</b> plays; selecting a module solos it.
+        Wire modules together. Whatever reaches <b>Output</b> plays; selecting a module or a group solos it.
       </p>
     </div>
   );
 }
 
-/** Turns audio on and off; while a module has audio focus, shows that instead and leads to it. */
+/** Turns audio on and off; while something has audio focus, shows that instead and leads to it. */
 export function AudioToggle() {
   const editor = useEditor();
   const status = useEngineStatus();
@@ -30,7 +30,7 @@ export function AudioToggle() {
   const running = status === 'running';
   if (running && focused) {
     return (
-      <button className="audio-toggle focused" title="Go to the focused module" onPointerDown={(e) => e.stopPropagation()} onClick={() => centerOnFocus(editor)}>
+      <button className="audio-toggle focused" title="Go to what's focused" onPointerDown={(e) => e.stopPropagation()} onClick={() => centerOnFocus(editor)}>
         ● Audio focused
       </button>
     );

@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { computed, useEditor, useValue, type Box, type Editor, type TLShape } from 'tldraw';
+import { audioFocus } from './audioFocus';
 import { frameBox, groupColor } from './groupLook';
+import { nodeIdOf } from './scope';
 
 /**
  * Makes tldraw's groups ours: always one size and upright, as modules are, with
@@ -16,6 +18,8 @@ export function adjustGroups(editor: Editor) {
   util.getIndicatorPath = (group) => {
     const { x, y, w, h } = frameBox(editor, group.id);
     const path = new Path2D();
+    // As for modules, tldraw would draw its blue outline over the purple one.
+    if (audioFocus.get() === nodeIdOf(editor, group.id)) return path;
     path.roundRect(x, y, w, h, 3);
     return path;
   };
@@ -29,7 +33,8 @@ function GroupFrame({ group }: { group: TLShape<'group'> }) {
   const frame = useMemo(() => computed('group frame', () => frameBox(editor, group.id), { isEqual: near }), [editor, group.id]);
   const box = useValue(frame);
   // As thin on screen at any zoom.
-  const line = useValue('group line', () => 1.25 / editor.getEfficientZoomLevel(), [editor]);
+  const focused = useValue('group focused', () => audioFocus.get() === nodeIdOf(editor, group.id), [editor, group.id]);
+  const line = useValue('group line', () => (!focused ? 1.25 : editor.getSelectedShapeIds().includes(group.id) ? 2.5 : 1.5) / editor.getEfficientZoomLevel(), [editor, group.id, focused]);
   const { fill } = groupColor(group);
-  return <div className="group-frame" style={{ left: box.x, top: box.y, width: box.w, height: box.h, borderWidth: line, color: fill }} />;
+  return <div className={`group-frame ${focused ? 'focused' : ''}`} style={{ left: box.x, top: box.y, width: box.w, height: box.h, borderWidth: line, color: fill }} />;
 }

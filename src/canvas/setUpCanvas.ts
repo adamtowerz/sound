@@ -1,7 +1,7 @@
 import { computed, react, type Editor } from 'tldraw';
 import { engine } from '../audio/engine';
 import { watchView } from '../ui/frames';
-import { audioFocus } from './audioFocus';
+import { audioFocus, canBeHeard } from './audioFocus';
 import { tidyClips } from './clips';
 import { adjustGroups } from './GroupFrame';
 import { keepCablesSettled } from './groups';
@@ -41,14 +41,14 @@ export function setUpCanvas(editor: Editor, prefix = ''): () => void {
     keepCablesSettled(editor),
     keepWiresAtBottom(editor),
     tidyClips(editor),
-    // Preview (solo) the module with audio focus; without one, the module that's
-    // selected, when it's the only one, on the canvas in use.
+    // Preview (solo) what has audio focus; without that, the module or group
+    // that's selected, when it's the only thing, on the canvas in use.
     react('sync preview', () => {
       if (canvases.get().at(-1) !== editor) return;
       const focus = audioFocus.get();
       if (focus) return engine.setPreview(focus);
       const only = editor.getOnlySelectedShape();
-      engine.setPreview(only && editor.isShapeOfType(only, 'module') ? nodeIdOf(editor, only.id) : null);
+      engine.setPreview(only && canBeHeard(only) ? nodeIdOf(editor, only.id) : null);
     }),
   ];
   return () => cleanups.forEach((c) => c());

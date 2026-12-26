@@ -1,6 +1,7 @@
 /**
  * Groups are tldraw's own: modules that are selected and moved as one. They're
- * for arranging the canvas only, and the audio engine never sees them.
+ * for arranging the canvas and for listening to a part of it: they change
+ * nothing about the sound itself.
  */
 import type { Editor, TLShape, TLShapeId } from 'tldraw';
 import { getNextWireIndex } from './keepWiresAtBottom';

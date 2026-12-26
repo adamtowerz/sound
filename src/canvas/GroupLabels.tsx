@@ -1,11 +1,16 @@
 import { useMemo, useRef, type PointerEvent } from 'react';
 import { computed, getPointerInfo, useEditor, useQuickReactor, useValue, type TLShapeId } from 'tldraw';
+import { useIsPreviewing } from '../ui/useEngine';
+import { audioFocus } from './audioFocus';
 import { GroupDialog } from './GroupDialog';
 import { editedGroup, frameBox, groupColor, groupName, isGroup, LABEL_HEIGHT, placeLabels } from './groupLook';
+import { nodeIdOf } from './scope';
 
 const MAX_WIDTH = 200;
 /** Near enough to the label's real width; measuring it would mean laying out the page on every frame. */
 const widthOf = (name: string) => Math.min(MAX_WIDTH, 16 + name.length * 7);
+/** Room for "Solo" or "Focus", whether or not it's there, so labels don't jump about as things are selected. */
+const BADGE_WIDTH = 42;
 const shownName = (name: string) => name || 'Group';
 
 /** Every group's label, over the canvas: the same size at any zoom, and never behind a module. */
@@ -31,7 +36,7 @@ export function GroupLabels() {
         if (!isGroup(group)) return [];
         const corner = editor.getShapePageTransform(id).applyToPoint(frameBox(editor, id).point);
         const { x, y } = editor.pageToViewport(corner);
-        return [{ id, x, y, width: widthOf(shownName(groupName(group))), depth: editor.getShapeAncestors(id).length }];
+        return [{ id, x, y, width: widthOf(shownName(groupName(group))) + BADGE_WIDTH, depth: editor.getShapeAncestors(id).length }];
       });
       const tops = placeLabels(spots);
       for (const { id, x } of spots) {
@@ -57,6 +62,10 @@ function GroupLabel({ id, place }: { id: TLShapeId; place(el: HTMLElement | null
   const editor = useEditor();
   const group = useValue('group', () => editor.getShape(id), [editor, id]);
   const selected = useValue('group selected', () => editor.getSelectedShapeIds().includes(id), [editor, id]);
+  const nodeId = nodeIdOf(editor, id);
+  const focused = useValue('group focused', () => audioFocus.get() === nodeId, [nodeId]);
+  const previewing = useIsPreviewing(nodeId);
+  const badge = focused ? 'Focus' : previewing ? 'Solo' : null;
   const pressed = useRef({ time: -Infinity, x: 0, y: 0 });
   if (!isGroup(group)) return null;
 
@@ -85,12 +94,13 @@ function GroupLabel({ id, place }: { id: TLShapeId; place(el: HTMLElement | null
   return (
     <div
       ref={place}
-      className={`group-label ${selected ? 'selected' : ''}`}
-      style={{ background: fill, color: ink, height: LABEL_HEIGHT, maxWidth: MAX_WIDTH }}
+      className={`group-label ${selected ? 'selected' : ''} ${focused ? 'focused' : ''}`}
+      style={{ background: fill, color: ink, height: LABEL_HEIGHT }}
       title="Double-click to name and color"
       onPointerDown={onPointerDown}
     >
-      {shownName(groupName(group))}
+      <span style={{ maxWidth: MAX_WIDTH - 14 }}>{shownName(groupName(group))}</span>
+      {badge && <b>{badge}</b>}
     </div>
   );
 }
