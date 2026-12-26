@@ -123,7 +123,7 @@ passed to `<Tldraw licenseKey=…>`.
   work straight away. Cables and clips between them go along. Grouping changes
   nothing you hear. ⌘G on a group, or ⇧⌘G, ungroups it. A group's label stays the
   same size at any zoom: click it to select the group, drag it to move it, and
-  double-click it to give the group a name and one of 28 colors.
+  double-click it to give the group a name and one of 28 hues.
 - **Make a macro**, one node with a patch inside: select some modules and
   choose *Turn into macro* (right-click, or ⌥⌘G). Its sockets are worked out from
   the cables that crossed the edge of the selection, and it sounds the same.

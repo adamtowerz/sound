@@ -1088,6 +1088,7 @@ body,
 }
 
 .group-dialog fieldset {
+  position: relative;
   min-width: 0;
   padding: 0;
   margin: 0;
@@ -1137,7 +1138,7 @@ body,
   outline-offset: 1px;
 }
 
-.group-dialog button {
+.group-dialog button[type='submit'] {
   justify-self: end;
   padding: 5px 14px;
   font: 600 13px var(--label-font);
@@ -1146,6 +1147,22 @@ body,
   border: 1px solid var(--line);
   border-radius: 2px;
   cursor: pointer;
+}
+
+.group-no-color {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  font: 600 12px var(--label-font);
+  color: var(--dim);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.group-no-color:hover {
+  color: var(--bright);
 }
 
 /* An open macro: its canvas in a window over the one it's on. */

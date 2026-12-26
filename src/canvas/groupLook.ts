@@ -9,40 +9,30 @@ export interface GroupColor {
   ink: string;
 }
 
-// Muted, and clear of the hues that mean something here: the selection's blue, warning amber and clipping red.
-const HUES: [name: string, hue: number, chroma: number][] = [
-  ['Grey', 250, 0.12],
-  ['Rose', 5, 1],
-  ['Orange', 58, 1],
-  ['Green', 140, 1],
-  ['Teal', 192, 0.8],
-  ['Indigo', 272, 1],
-  ['Violet', 318, 1],
+const HUES = [
+  'Pink', 'Rose', 'Coral', 'Salmon', 'Orange', 'Apricot', 'Amber',
+  'Gold', 'Mustard', 'Olive', 'Lime', 'Green', 'Jade', 'Mint',
+  'Turquoise', 'Teal', 'Cyan', 'Cerulean', 'Sky', 'Azure', 'Blue',
+  'Periwinkle', 'Indigo', 'Violet', 'Purple', 'Orchid', 'Magenta', 'Fuchsia',
 ];
-const TONES: [name: string, lightness: number, chroma: number][] = [
-  ['Pale', 0.87, 0.06],
-  ['Light', 0.76, 0.1],
-  ['Medium', 0.63, 0.12],
-  ['Deep', 0.47, 0.1],
-];
+const INK = '#14171b';
 
-/** 28 colours: a row for each tone, a column for each hue. */
-export const GROUP_COLORS: GroupColor[] = TONES.flatMap(([tone, lightness, strength]) =>
-  HUES.map(([name, hue, chroma]) => ({
-    id: `${name}-${tone}`.toLowerCase(),
-    label: `${tone} ${name.toLowerCase()}`,
-    fill: `oklch(${lightness} ${(strength * chroma).toFixed(3)} ${hue})`,
-    ink: lightness > 0.6 ? '#14171b' : '#f2f4f6',
-  })),
-);
-export const COLOR_COLUMNS = HUES.length;
+/** 28 hues, evenly spaced round the wheel. OKLCH keeps them equally bright and saturated to the eye; this is about as saturated as every hue can be on an ordinary screen. */
+export const GROUP_COLORS: GroupColor[] = HUES.map((label, i) => ({
+  id: label.toLowerCase(),
+  label,
+  fill: `oklch(0.74 0.115 ${((i * 360) / HUES.length).toFixed(1)})`,
+  ink: INK,
+}));
+export const COLOR_COLUMNS = 7;
 
-const DEFAULT_COLOR = GROUP_COLORS.find((c) => c.id === 'grey-medium')!;
+/** A group's until it's given one. */
+export const NO_COLOR: GroupColor = { id: '', label: 'None', fill: 'oklch(0.63 0.014 250)', ink: INK };
 export const MAX_NAME = 32;
 
 // tldraw's groups have no props, so these are kept in `meta`, which is saved and copied with the shape.
 export const groupName = (group: TLShape): string => (typeof group.meta.name === 'string' ? group.meta.name : '');
-export const groupColor = (group: TLShape): GroupColor => GROUP_COLORS.find((c) => c.id === group.meta.color) ?? DEFAULT_COLOR;
+export const groupColor = (group: TLShape): GroupColor => GROUP_COLORS.find((c) => c.id === group.meta.color) ?? NO_COLOR;
 
 /** The group whose name and colour are being edited. */
 export const editedGroup = new EditorAtom<TLShapeId | null>('edited group', () => null);

@@ -3,6 +3,7 @@ import { Tldraw, useValue, type Editor } from 'tldraw';
 import { canvasProps } from '../canvas/canvasProps';
 import { closeMacros, getMacro, linkMacro, openMacros, renameMacro, type OpenMacro } from '../canvas/openMacros';
 import { setUpCanvas } from '../canvas/setUpCanvas';
+import { notALogin } from './notALogin';
 import { Palette } from './Palette';
 
 /** The macros that are open, each in a window over the canvas it's on. */
@@ -72,6 +73,7 @@ function MacroEditor({ macro, depth }: { macro: OpenMacro; depth: number }) {
             ))}
           </nav>
           <input
+            {...notALogin}
             value={name}
             aria-label="Macro name"
             title="Rename"
