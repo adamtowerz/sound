@@ -32,7 +32,7 @@ describe('compiling macros', () => {
     expect(graph.nodes.map((n) => n.id)).toEqual(['osc', 'lfo', 'm/in', 'm/knob', 'm/f', 'm/out', 'o']);
     expect(wires(patch)).toEqual(['osc:out->m/in:in', 'lfo:out->m/knob:in', 'm/in:out->m/f:in', 'm/knob:out->m/f:cutoff', 'm/f:out->m/out:in', 'm/out:out->o:in'].sort());
     expect(validEdges(graph).edges).toHaveLength(graph.edges.length);
-    expect(graph.monitors).toEqual({ m: 'm/out' });
+    expect(graph.monitors).toEqual({ m: [{ node: 'm/out' }] });
   });
 
   it('keeps two copies of a macro apart, and macros inside macros', () => {
@@ -42,7 +42,7 @@ describe('compiling macros', () => {
     expect(new Set(graph.nodes.map((n) => n.id)).size).toBe(graph.nodes.length);
     expect(wires(patch)).toContain('x/out:out->y/in:in');
     expect(wires(patch)).toContain('y/m/f:out->y/m/out:in');
-    expect(graph.monitors).toMatchObject({ x: 'x/out', 'x/m': 'x/m/out' });
+    expect(graph.monitors).toMatchObject({ x: [{ node: 'x/out' }], 'x/m': [{ node: 'x/m/out' }] });
   });
 
   it('sends notes straight to what plays them, and to the socket for its light', () => {
@@ -104,5 +104,48 @@ describe('compiling macros', () => {
       expect(disabled({ nodes: [node('m', MACRO, outer)], edges: [] })).toEqual(['m/n/f']);
       expect(disabled({ nodes: [off(node('m', MACRO, outer))], edges: [] })).toEqual(['m/n/f', 'm/n/o']);
     });
+  });
+});
+
+describe('listening to a group', () => {
+  const patch = (extra: string[] = [], groups: Record<string, string[]> = {}): Patch => ({
+    nodes: [node('a', 'oscillator'), node('b', 'oscillator'), node('f', 'filter'), node('lfo', 'lfo'), node('amp', 'amp'), node('m', MACRO, filterMacro), node('o', 'output')],
+    edges: ['a.out -> f.in', 'b.out -> f.in', 'lfo.out -> f.cutoff', 'f.out -> amp.in', ...extra].map(edge),
+    groups,
+  });
+  const heard = (members: string[], extra?: string[]) => compile(patch(extra, { g: members })).monitors!.g.map((o) => (o.port ? `${o.node}.${o.port}` : o.node)).sort();
+
+  it('changes nothing in the graph', () => {
+    const { nodes, edges } = compile(patch([], { g: ['a', 'f'] }));
+    expect({ nodes, edges }).toEqual({ nodes: compile(patch()).nodes, edges: compile(patch()).edges });
+  });
+
+  it('is hearing all the sound that leaves it, once each', () => {
+    expect(heard(['a', 'b', 'f', 'lfo'])).toEqual(['f.out']);
+    expect(heard(['a', 'b'])).toEqual(['a.out', 'b.out']);
+    expect(heard(['a', 'b', 'f'], ['f.out -> o.in', 'a.out -> amp.in'])).toEqual(['a.out', 'f.out']);
+  });
+
+  it('leaves out cables that only turn a knob', () => {
+    expect(heard(['a', 'lfo'])).toEqual(['a.out']);
+    expect(heard(['a', 'lfo'], ['lfo.out -> m.knob'])).toEqual(['a.out']);
+    expect(heard(['lfo'])).toEqual([]);
+  });
+
+  it('takes in macros on either side of its edge', () => {
+    expect(heard(['f', 'amp'], ['amp.out -> m.in'])).toEqual(['amp.out']);
+    expect(heard(['m', 'amp'], ['amp.out -> m.in', 'm.out -> o.in'])).toEqual(['m/out']);
+  });
+
+  it('is hearing its Output, or what is left unplugged, when nothing leaves', () => {
+    expect(heard(['a', 'b', 'f', 'lfo', 'amp', 'o'], ['amp.out -> o.in'])).toEqual(['o']);
+    expect(heard(['a', 'b', 'f', 'lfo', 'amp'])).toEqual(['amp.out']);
+  });
+
+  it('works inside a macro', () => {
+    const inner: Patch = { ...filterMacro, groups: { g: ['f', 'knob'], end: ['f', 'out'] } };
+    const { monitors } = compile({ nodes: [node('m', MACRO, inner)], edges: [] });
+    expect(monitors!['m/g']).toEqual([{ node: 'm/f', port: 'out' }]);
+    expect(monitors!['m/end']).toEqual([{ node: 'm/out' }]);
   });
 });

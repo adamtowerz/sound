@@ -2,13 +2,14 @@ import { computed, react, type Editor } from 'tldraw';
 import { compile, type Patch } from '../audio/compile';
 import { engine } from '../audio/engine';
 import type { AudioGraph } from '../audio/graph';
-import { isMacro, patchOf } from './macros';
+import { groupMembers, isMacro, patchOf } from './macros';
 import { getWireBindings } from './WireBindingUtil';
 
 /** The patch as the audio engine sees it: modules, and wires attached at both ends, with macros compiled into their parts. */
 export function getAudioGraph(editor: Editor): AudioGraph {
-  const patch: Patch = { nodes: [], edges: [] };
-  for (const shape of editor.getCurrentPageShapes()) {
+  const shapes = editor.getCurrentPageShapes();
+  const patch: Patch = { nodes: [], edges: [], groups: groupMembers(shapes) };
+  for (const shape of shapes) {
     if (editor.isShapeOfType(shape, 'module')) {
       const { moduleType, params, disabled } = shape.props;
       patch.nodes.push({ id: shape.id, type: moduleType, params, disabled, patch: isMacro(shape) ? patchOf(shape.props.macro) : undefined });

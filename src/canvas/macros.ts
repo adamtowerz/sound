@@ -53,6 +53,17 @@ export function placedModules(shapes: TLShape[]): ModuleShape[] {
   });
 }
 
+/** The modules in each group among some shapes, counting those in groups within it. */
+export function groupMembers(shapes: TLShape[]): Record<string, string[]> {
+  const groups = new Map(shapes.flatMap((s) => (s.type === 'group' ? [[s.id as string, s] as const] : [])));
+  const members: Record<string, string[]> = {};
+  for (const s of shapes) {
+    if (!isModule(s)) continue;
+    for (let group = groups.get(s.parentId); group; group = groups.get(group.parentId)) (members[group.id] ??= []).push(s.id);
+  }
+  return members;
+}
+
 const modulesIn = derived((content) => placedModules(content.shapes));
 
 const edgesIn = derived((content): GraphEdge[] => {
@@ -158,6 +169,7 @@ export const patchOf: (content: MacroContent) => Patch = derived((content) => ({
   edges: edgesIn(content),
   audioOuts: interfaceNodes(content.shapes, 'out').flatMap((s) => (s.props.moduleType === 'audioOut' ? [s.id] : [])),
   bypass: bypassOf(content),
+  groups: groupMembers(content.shapes),
 }));
 
 /** The part of a macro's canvas worth picturing: its modules, without the interface nodes, which are the macro's own edges. */

@@ -1028,16 +1028,41 @@ body,
   position: absolute;
   top: 0;
   left: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 0 7px;
-  overflow: hidden;
   font: 600 13px/20px var(--label-font);
   letter-spacing: 0.02em;
-  text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: 2px;
   cursor: default;
   user-select: none;
   pointer-events: all;
+}
+
+.group-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Solo or Focus, as on a module's header. */
+.group-label b {
+  padding: 0 4px;
+  margin-right: -3px;
+  font: 600 11px/14px var(--label-font);
+  color: var(--bright);
+  background: var(--canvas);
+  border-radius: 2px;
+}
+
+.group-label.focused b {
+  color: #fff;
+  background: #7a3fd6;
+}
+
+.group-frame.focused {
+  border-color: var(--focus);
 }
 
 .group-label.selected {

@@ -4,7 +4,8 @@
  * macro's own ("macro/module"), and the cables at its sockets are joined to
  * the ones inside. A socket's id is the id of the interface node behind it.
  */
-import { edgeKey, type AudioGraph, type GraphEdge, type GraphNode } from './graph';
+import { edgeKey, findPort, type AudioGraph, type GraphEdge, type GraphNode, type Outlet } from './graph';
+import { getModule } from './modules';
 
 export const MACRO = 'macro';
 
@@ -20,6 +21,8 @@ export interface Patch {
   audioOuts?: string[];
   /** While it's disabled: which input socket each output gets its signal from. The rest go quiet. */
   bypass?: Record<string, string>;
+  /** Which nodes are in each group. Groups change nothing in the graph, but can be listened to. */
+  groups?: Record<string, string[]>;
 }
 
 /** The engine's id for a node inside a macro. */
@@ -33,7 +36,7 @@ const AUDIO_PASSAGES = new Set(['audioIn', 'macroOut']);
 
 export function compile(patch: Patch): AudioGraph {
   const nodes: GraphNode[] = [];
-  const monitors: Record<string, string> = {};
+  const monitors: Record<string, Outlet[]> = {};
   let edges: GraphEdge[] = [];
 
   /**
@@ -54,8 +57,11 @@ export function compile(patch: Patch): AudioGraph {
       }
       macros.add(n.id);
       const [main] = n.patch.audioOuts ?? [];
-      if (main) monitors[id] = insideId(id, main);
+      if (main) monitors[id] = [{ node: insideId(id, main) }];
       add(n.patch, `${id}/`, !!n.disabled, silent || !!n.disabled);
+    }
+    for (const [group, members] of Object.entries(p.groups ?? {})) {
+      monitors[prefix + group] = outletsOf(p, new Set(members)).map((o) => ({ ...o, node: prefix + o.node }));
     }
     for (const e of p.edges) {
       if (disabled && EVENT_OUTS.has(typeOf.get(e.target) ?? '')) continue;
@@ -77,6 +83,44 @@ export function compile(patch: Patch): AudioGraph {
   const off = new Set(nodes.flatMap((n) => (n.disabled ? [n.id] : [])));
   edges = dropSilent(edges, (id) => AUDIO_PASSAGES.has(types.get(id) ?? ''), (e) => (e.targetHandle === 'through') === off.has(e.target));
   return { nodes, edges: [...new Map(edges.map((e) => [edgeKey(e), e])).values()], monitors };
+}
+
+/**
+ * Where sound comes out of some of a patch's nodes, taken together: every port
+ * with an audio cable to a node that isn't one of them, and every way out of
+ * the patch itself among them. Cables that only turn a knob outside don't
+ * count. If nothing leaves, it's whatever is left unplugged, as for a macro's
+ * sockets (see makeMacro.ts).
+ */
+export function outletsOf(patch: Patch, members: ReadonlySet<string>): Outlet[] {
+  const nodes = new Map(patch.nodes.map((n) => [n.id, n]));
+  const isSound = ({ source, sourceHandle }: GraphEdge) => {
+    const n = nodes.get(source);
+    return n?.patch ? !!n.patch.audioOuts?.includes(sourceHandle) : !!n && findPort(n.type, 'outputs', sourceHandle)?.kind === 'audio';
+  };
+  const isHeard = ({ target, targetHandle }: GraphEdge) => {
+    const n = nodes.get(target);
+    if (n?.patch) return n.patch.nodes.some((inner) => inner.id === targetHandle && inner.type === 'audioIn');
+    const port = n && findPort(n.type, 'inputs', targetHandle);
+    return !!port && !port.modulation;
+  };
+  const outlet = (id: string, port: string): Outlet => (nodes.get(id)?.patch ? { node: insideId(id, port) } : { node: id, port });
+
+  const sounding = patch.edges.filter((e) => members.has(e.source) && isSound(e));
+  const leaving = sounding.filter((e) => !members.has(e.target) && isHeard(e)).map((e) => outlet(e.source, e.sourceHandle));
+  const ends = [...members].filter((id) => ['output', 'audioOut'].includes(nodes.get(id)?.type ?? '')).map((node) => ({ node }));
+  const found = [...leaving, ...ends];
+  if (!found.length) {
+    const plugged = new Set(sounding.map((e) => e.source));
+    for (const id of members) {
+      const n = nodes.get(id);
+      const def = n && getModule(n.type);
+      if (!n || plugged.has(id) || def?.category === 'modulator') continue;
+      const main = n.patch ? n.patch.audioOuts?.[0] : def?.outputs.find((p) => p.kind === 'audio')?.id;
+      if (main) found.push(outlet(id, main));
+    }
+  }
+  return [...new Map(found.map((o) => [JSON.stringify(o), o])).values()];
 }
 
 /**

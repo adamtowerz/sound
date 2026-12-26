@@ -3,7 +3,7 @@
 A modular music workstation in the browser. You build instruments on an
 infinite [tldraw](https://tldraw.dev) canvas by wiring modules together (oscillators, filters, envelopes and
 so on); whatever reaches the **Output** module plays. Selecting a single module
-solos it, so you hear exactly what that point in the patch produces.
+or group solos it, so you hear exactly what that part of the patch produces.
 
 ```sh
 npm install
@@ -50,9 +50,9 @@ passed to `<Tldraw licenseKey=…>`.
   counting while disabled, so they come back in time. A macro is disabled as
   one: its first input of each kind (sound, notes, clock) goes straight to its
   first output of that kind, and its other outputs go quiet.
-- **Focus audio** on a module from its right-click menu to keep hearing it
+- **Focus audio** on a module or group from its right-click menu to keep hearing it
   whatever you select. It gets a purple edge, and "Audio on" at the top right
-  becomes "Audio focused"; click that to go to the module. Unfocus audio, in the
+  becomes "Audio focused"; click that to go to it. Unfocus audio, in the
   same menu, goes back to soloing what's selected.
 - **Turn knobs** by dragging vertically (Shift for fine control); double-click
   to reset; click an option knob to step through its options. A patched cable
@@ -121,7 +121,8 @@ passed to `<Tldraw licenseKey=…>`.
 - **Group** selected modules with ⌘G, to select, move, copy, disable or delete
   them as one. Click a module in a group again to select just that module; knobs
   work straight away. Cables and clips between them go along. Grouping changes
-  nothing you hear. ⌘G on a group, or ⇧⌘G, ungroups it. A group's label stays the
+  nothing about the sound; selecting a group solos all the sound that leaves it.
+  ⌘G on a group, or ⇧⌘G, ungroups it. A group's label stays the
   same size at any zoom: click it to select the group, drag it to move it, and
   double-click it to give the group a name and one of 28 hues.
 - **Make a macro**, one node with a patch inside: select some modules and
@@ -281,10 +282,13 @@ events feed another's, the upstream one should react first:
 the engine delivers every event to higher-ranked targets first.
 
 **Preview.** The engine has a main bus (fed by Output modules) and a preview
-bus. With exactly one module selected, its first audio output is tapped onto
-the preview bus and the main bus is ducked. Both buses pass through a limiter
-before the speakers. A module with audio focus (`src/canvas/audioFocus.ts`) is
-previewed instead of the selected one, until it's unfocused or deleted. Every module also shows a live scope of its output.
+bus. With exactly one module or group selected, what it puts out is tapped onto
+the preview bus and the main bus is ducked. For a module that's its first audio
+output. Macros and groups aren't in the graph, so `compile.ts` lists what to tap
+for each: a macro's first audio output, and for a group every sound that leaves
+it, any Output in it, or failing those whatever is left unplugged. Both buses pass through a limiter
+before the speakers. What has audio focus (`src/canvas/audioFocus.ts`) is
+previewed instead of what's selected, until it's unfocused or deleted. Every module also shows a live scope of its output.
 
 ## Roadmap notes
 

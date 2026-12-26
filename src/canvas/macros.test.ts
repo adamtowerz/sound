@@ -97,9 +97,10 @@ describe('groups inside a macro', () => {
     ],
   };
 
-  it('change neither its sockets, its picture nor its patch', () => {
+  it('change neither its sockets, its picture nor its patch, apart from saying who is in them', () => {
     expect(describeModule(shapeOf(grouped)).def!.inputs.map((p) => p.id)).toEqual(describeModule(shapeOf(flat)).def!.inputs.map((p) => p.id));
     expect(miniatureOf(grouped)).toEqual(miniatureOf(flat));
-    expect(patchOf(grouped)).toEqual(patchOf(flat));
+    expect({ ...patchOf(grouped), groups: {} }).toEqual(patchOf(flat));
+    expect(patchOf(grouped).groups).toEqual({ 'shape:outer': held, 'shape:inner': held });
   });
 });

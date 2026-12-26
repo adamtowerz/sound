@@ -10,7 +10,7 @@ import {
 } from 'tldraw';
 import { formatPattern, STEPS } from '../audio/pattern';
 import type { ParamValues } from '../audio/types';
-import { audioFocus } from './audioFocus';
+import { audioFocus, canBeHeard } from './audioFocus';
 import { renameClip, selectClipCables, selectedClips, selectedWires } from './clipActions';
 import { getWireClips } from './clips';
 import { editedGroup } from './groupLook';
@@ -58,6 +58,7 @@ export function ContextMenu(props: TLUiContextMenuProps) {
   return (
     <DefaultContextMenu {...props}>
       <DisableMenuGroup />
+      <FocusMenuGroup />
       {module && <ModuleMenuGroup module={module} />}
       <CombineMenuGroup />
       <CableMenuGroup />
@@ -80,6 +81,22 @@ function DisableMenuGroup() {
   return (
     <TldrawUiMenuGroup id="disable">
       <TldrawUiMenuItem id="toggle-disabled" label={label} onSelect={toggle} />
+    </TldrawUiMenuGroup>
+  );
+}
+
+/** Keeps the selected module or group the one that's heard. */
+function FocusMenuGroup() {
+  const editor = useEditor();
+  const nodeId = useValue('to focus', () => {
+    const only = editor.getOnlySelectedShape();
+    return only && canBeHeard(only) ? nodeIdOf(editor, only.id) : null;
+  }, [editor]);
+  const focused = useValue('has audio focus', () => audioFocus.get() === nodeId, [nodeId]);
+  if (!nodeId) return null;
+  return (
+    <TldrawUiMenuGroup id="focus">
+      <TldrawUiMenuItem id="audio-focus" label={focused ? 'Unfocus audio' : 'Focus audio'} onSelect={() => void audioFocus.set(focused ? null : nodeId)} />
     </TldrawUiMenuGroup>
   );
 }
@@ -123,8 +140,6 @@ function CableMenuGroup() {
 function ModuleMenuGroup({ module }: { module: ModuleShape }) {
   const editor = useEditor();
   const { def } = describeModule(module);
-  const nodeId = nodeIdOf(editor, module.id);
-  const focused = useValue('has audio focus', () => audioFocus.get() === nodeId, [nodeId]);
   if (!def) return null;
 
   const apply = (action: ModuleAction) => {
@@ -141,7 +156,6 @@ function ModuleMenuGroup({ module }: { module: ModuleShape }) {
   return (
     <TldrawUiMenuGroup id="module">
       {module.props.macro && <TldrawUiMenuItem id="open-macro" label="Open macro" onSelect={() => openMacro(editor, module.id)} />}
-      <TldrawUiMenuItem id="audio-focus" label={focused ? 'Unfocus audio' : 'Focus audio'} onSelect={() => void audioFocus.set(focused ? null : nodeId)} />
       {[...(ACTIONS[def.type] ?? []), resetKnobs].map((action) => (
         <TldrawUiMenuItem key={action.id} id={action.id} label={action.label} onSelect={() => apply(action)} />
       ))}

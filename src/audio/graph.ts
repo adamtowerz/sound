@@ -24,8 +24,14 @@ export interface GraphEdge {
 export interface AudioGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  /** For each macro, the node to listen to when it's soloed or metered: its first audio output. */
-  monitors?: Record<string, string>;
+  /** What to listen to when something that isn't a node is soloed: for a macro its first audio output, for a group all the sound that leaves it. */
+  monitors?: Record<string, Outlet[]>;
+}
+
+/** Somewhere sound comes out: one of a node's ports, or, with none given, what stands for the node as a whole. */
+export interface Outlet {
+  node: string;
+  port?: string;
 }
 
 export interface GraphDiff {
