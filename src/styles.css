@@ -1088,7 +1088,6 @@ body,
 }
 
 .group-dialog fieldset {
-  position: relative;
   min-width: 0;
   padding: 0;
   margin: 0;
@@ -1138,8 +1137,13 @@ body,
   outline-offset: 1px;
 }
 
+.group-dialog footer {
+  display: flex;
+  align-items: center;
+}
+
 .group-dialog button[type='submit'] {
-  justify-self: end;
+  margin-left: auto;
   padding: 5px 14px;
   font: 600 13px var(--label-font);
   color: var(--bright);
@@ -1150,9 +1154,6 @@ body,
 }
 
 .group-no-color {
-  position: absolute;
-  top: 0;
-  right: 0;
   padding: 0;
   font: 600 12px var(--label-font);
   color: var(--dim);

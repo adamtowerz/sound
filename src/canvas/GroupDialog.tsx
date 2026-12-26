@@ -60,18 +60,20 @@ export function GroupDialog({ id }: { id: TLShapeId }) {
           <legend>
             Color <span>{current.label}</span>
           </legend>
-          {current !== NO_COLOR && (
-            <button type="button" className="group-no-color" onClick={clear}>
-              Clear
-            </button>
-          )}
           <div className="group-colors" style={{ gridTemplateColumns: `repeat(${COLOR_COLUMNS}, 1fr)` }}>
             {GROUP_COLORS.map((c) => (
               <input key={c.id} type="radio" name="group-color" title={c.label} aria-label={c.label} checked={c.id === current.id} style={{ background: c.fill }} onChange={() => change({ color: c.id })} />
             ))}
           </div>
         </fieldset>
-        <button type="submit">Done</button>
+        <footer>
+          {current !== NO_COLOR && (
+            <button type="button" className="group-no-color" onClick={clear}>
+              Clear color
+            </button>
+          )}
+          <button type="submit">Done</button>
+        </footer>
       </form>
     </dialog>,
     document.body,
