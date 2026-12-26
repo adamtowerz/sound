@@ -24,14 +24,6 @@ export function selectedModules(editor: Editor): ModuleShape[] {
   return [...ids].map((id) => editor.getShape(id)).filter((s): s is ModuleShape => s?.type === 'module');
 }
 
-/** Modules have one size and stay upright, so a group of them does too. tldraw doesn't allow replacing its group shape, only adjusting it. */
-export function keepGroupsUpright(editor: Editor) {
-  const util = editor.getShapeUtil('group');
-  util.canResize = () => false;
-  util.hideResizeHandles = () => true;
-  util.hideRotateHandle = () => true;
-}
-
 /** The modules a cable joins, or null while it has a loose end. */
 function joined(editor: Editor, wire: TLShapeId): TLShape[] | null {
   const { start, end } = getWireBindings(editor, wire);

@@ -121,7 +121,9 @@ passed to `<Tldraw licenseKey=…>`.
 - **Group** selected modules with ⌘G, to select, move, copy, disable or delete
   them as one. Click a module in a group again to select just that module; knobs
   work straight away. Cables and clips between them go along. Grouping changes
-  nothing you hear. ⌘G on a group, or ⇧⌘G, ungroups it.
+  nothing you hear. ⌘G on a group, or ⇧⌘G, ungroups it. A group's label stays the
+  same size at any zoom: click it to select the group, drag it to move it, and
+  double-click it to give the group a name and one of 28 colors.
 - **Make a macro**, one node with a patch inside: select some modules and
   choose *Turn into macro* (right-click, or ⌥⌘G). Its sockets are worked out from
   the cables that crossed the edge of the selection, and it sounds the same.
@@ -181,6 +183,7 @@ src/
     cable.ts        Cable geometry: paths and clip slots (pure, unit tested)
     macros.ts       What a macro looks like from outside: sockets, layout, miniature
     groups.ts       Groups of modules, and which group each cable belongs to
+    groupLook.ts    Groups' colors, and where their frames and labels go (unit tested)
     makeMacro.ts    Turning a selection into a macro
     openMacros.ts   Open macros, and saving what's done in them
     builtInMacros.ts The macros in the palette

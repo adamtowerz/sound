@@ -4,6 +4,7 @@ import { insideId, MACRO } from '../audio/compile';
 import { getModule } from '../audio/modules';
 import type { PortKind, PortSpec } from '../audio/types';
 import { audioFocus } from './audioFocus';
+import { groupName } from './groupLook';
 import { selectedModules } from './groups';
 import { arrange, describeModule, moduleRecord, wireRecords, type MacroContent } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
@@ -100,7 +101,10 @@ export function makeMacro(editor: Editor, modules = macroCandidates(editor)): TL
     bindings.push(...editor.getBindingsFromShape(id, 'wire'), ...editor.getBindingsFromShape(id, 'clip').filter((b) => held.includes(b.toId)));
   }
 
-  const macro: MacroContent = { name: 'Macro', shapes: arrange(shapes), bindings };
+  // A named group turned into a macro passes its name on.
+  const chosen = editor.getOnlySelectedShape();
+  const name = (chosen?.type === 'group' && groupName(chosen)) || 'Macro';
+  const macro: MacroContent = { name, shapes: arrange(shapes), bindings };
   const id = createShapeId();
   editor.markHistoryStoppingPoint('make macro');
   editor.run(() => {

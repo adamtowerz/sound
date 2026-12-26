@@ -3,7 +3,8 @@ import { engine } from '../audio/engine';
 import { watchView } from '../ui/frames';
 import { audioFocus } from './audioFocus';
 import { tidyClips } from './clips';
-import { keepCablesSettled, keepGroupsUpright } from './groups';
+import { adjustGroups } from './GroupFrame';
+import { keepCablesSettled } from './groups';
 import { keepWiresAtBottom } from './keepWiresAtBottom';
 import { PointingPort } from './PointingPort';
 import { blockExternalContent } from './restrictTldraw';
@@ -14,7 +15,7 @@ export function setUpCanvas(editor: Editor, prefix = ''): () => void {
   setScope(editor, prefix);
   editor.user.updateUserPreferences({ colorScheme: 'dark' });
   blockExternalContent(editor);
-  keepGroupsUpright(editor);
+  adjustGroups(editor);
   // Wires are dragged out of ports via a custom state on the select tool.
   // (Guarded because React's StrictMode mounts twice in development.)
   if (!editor.getStateDescendant('select.pointing_port')) {

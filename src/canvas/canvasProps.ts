@@ -2,6 +2,7 @@ import type { TLComponents } from 'tldraw';
 import { ClipShapeUtil } from './ClipShapeUtil';
 import { ClipBindingUtil } from './clips';
 import { ContextMenu } from './ContextMenu';
+import { GroupLabels } from './GroupLabels';
 import { ModuleShapeUtil } from './ModuleShapeUtil';
 import { overrides } from './restrictTldraw';
 import { WireBindingUtil } from './WireBindingUtil';
@@ -11,6 +12,7 @@ import { WireShapeUtil } from './WireShapeUtil';
 // style panel, and no page menu (see restrictTldraw.ts).
 export const components: TLComponents = {
   ContextMenu,
+  InFrontOfTheCanvas: GroupLabels,
   Toolbar: null,
   StylePanel: null,
   PageMenu: null,
