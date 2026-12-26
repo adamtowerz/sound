@@ -13,6 +13,8 @@ import type { ParamValues } from '../audio/types';
 import { audioFocus } from './audioFocus';
 import { renameClip, selectClipCables, selectedClips, selectedWires } from './clipActions';
 import { getWireClips } from './clips';
+import { editedGroup } from './groupLook';
+import { canGroup, canUngroup } from './groups';
 import { macroCandidates } from './makeMacro';
 import { describeModule, setModuleParams } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
@@ -57,7 +59,7 @@ export function ContextMenu(props: TLUiContextMenuProps) {
     <DefaultContextMenu {...props}>
       <DisableMenuGroup />
       {module && <ModuleMenuGroup module={module} />}
-      <MacroMenuGroup />
+      <CombineMenuGroup />
       <CableMenuGroup />
       <DefaultContextMenuContent />
     </DefaultContextMenu>
@@ -82,14 +84,20 @@ function DisableMenuGroup() {
   );
 }
 
-/** Turning whatever modules are selected into one. */
-function MacroMenuGroup() {
+/** Holding the selected modules together, or turning them into one. */
+function CombineMenuGroup() {
   const editor = useEditor();
   const any = useValue('macro candidates', () => macroCandidates(editor).length > 0, [editor]);
-  if (!any) return null;
+  const group = useValue('can group', () => canGroup(editor), [editor]);
+  const ungroup = useValue('can ungroup', () => canUngroup(editor), [editor]);
+  const only = useValue('only group', () => (editor.getOnlySelectedShape()?.type === 'group' ? editor.getOnlySelectedShapeId() : null), [editor]);
+  if (!any && !group && !ungroup) return null;
   return (
-    <TldrawUiMenuGroup id="macro">
-      <TldrawUiMenuActionItem actionId="make-macro" />
+    <TldrawUiMenuGroup id="combine">
+      {only && <TldrawUiMenuItem id="edit-group" label="Name and color…" onSelect={() => void editedGroup.set(editor, only)} />}
+      {group && <TldrawUiMenuActionItem actionId="toggle-group" />}
+      {ungroup && <TldrawUiMenuActionItem actionId="ungroup" />}
+      {any && <TldrawUiMenuActionItem actionId="make-macro" />}
     </TldrawUiMenuGroup>
   );
 }

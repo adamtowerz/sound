@@ -3,6 +3,7 @@ import { Tldraw, useValue, type Editor } from 'tldraw';
 import { canvasProps } from '../canvas/canvasProps';
 import { closeMacros, getMacro, linkMacro, openMacros, renameMacro, type OpenMacro } from '../canvas/openMacros';
 import { setUpCanvas } from '../canvas/setUpCanvas';
+import { notALogin } from './notALogin';
 import { Palette } from './Palette';
 
 /** The macros that are open, each in a window over the canvas it's on. */
@@ -50,7 +51,7 @@ function MacroEditor({ macro, depth }: { macro: OpenMacro; depth: number }) {
     const onKeyDown = (e: KeyboardEvent) => {
       const e2 = editor.current;
       if (e.key !== 'Escape' || !e2 || openMacros.get().at(-1) !== macro) return;
-      if (e.target instanceof HTMLElement && e.target.closest('input, [role="menu"]')) return;
+      if (e.target instanceof HTMLElement && e.target.closest('input, dialog, [role="menu"]')) return;
       if (!e2.isIn('select.idle') || e2.getSelectedShapeIds().length || e2.menus.hasAnyOpenMenus()) return;
       e.stopPropagation();
       closeMacros(depth - 1);
@@ -72,6 +73,7 @@ function MacroEditor({ macro, depth }: { macro: OpenMacro; depth: number }) {
             ))}
           </nav>
           <input
+            {...notALogin}
             value={name}
             aria-label="Macro name"
             title="Rename"

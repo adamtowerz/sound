@@ -2,6 +2,7 @@
  * Design language v0.1, "Telemetry, tuned": grey until it matters. Colour is
  * reserved for attention: one selection accent, purple for audio focus, and one
  * warning amber (plus red for clipping). Signal type is told by plug shape and stroke, not colour.
+ * Groups are the exception: their colours are the user's, to tell parts of a song apart.
  * Canvas-drawn UI uses the same tokens from src/ui/signal.ts (COLORS).
  */
 @import '@fontsource/barlow-condensed/500.css';
@@ -1012,6 +1013,157 @@ body,
 .socket span {
   font: 400 9px var(--mono-font);
   color: var(--dim);
+}
+
+/* A group: its frame is on the canvas, behind its modules; its label is over it, one size at any zoom. */
+.group-frame {
+  position: absolute;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 0 solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.group-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 7px;
+  overflow: hidden;
+  font: 600 13px/20px var(--label-font);
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 2px;
+  cursor: default;
+  user-select: none;
+  pointer-events: all;
+}
+
+.group-label.selected {
+  box-shadow: 0 0 0 1.5px var(--selection);
+}
+
+.group-dialog {
+  width: 268px;
+  padding: 0;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #4a535e;
+  border-radius: 3px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.6);
+}
+
+/* Light enough to see the group change behind it. */
+.group-dialog::backdrop {
+  background: rgb(14 16 19 / 0.4);
+}
+
+.group-dialog form {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+}
+
+.group-dialog label,
+.group-dialog legend {
+  font: 600 12px var(--label-font);
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+.group-dialog label {
+  display: grid;
+  gap: 6px;
+}
+
+.group-dialog legend {
+  padding: 0 0 6px;
+}
+
+.group-dialog legend span {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.group-dialog fieldset {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+}
+
+.group-dialog input[type='text'] {
+  padding: 6px 8px;
+  font: 600 14px var(--label-font);
+  color: var(--bright);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  outline: none;
+}
+
+.group-dialog input[type='text']:focus {
+  border-color: var(--selection);
+}
+
+.group-colors {
+  display: grid;
+  gap: 6px;
+}
+
+.group-colors input {
+  width: 100%;
+  height: 26px;
+  margin: 0;
+  appearance: none;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.group-colors input:hover {
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+
+.group-colors input:checked {
+  outline: 2px solid var(--bright);
+  outline-offset: 1px;
+}
+
+.group-colors input:focus-visible {
+  outline: 2px solid var(--selection);
+  outline-offset: 1px;
+}
+
+.group-dialog footer {
+  display: flex;
+  align-items: center;
+}
+
+.group-dialog button[type='submit'] {
+  margin-left: auto;
+  padding: 5px 14px;
+  font: 600 13px var(--label-font);
+  color: var(--bright);
+  background: var(--face);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.group-no-color {
+  padding: 0;
+  font: 600 12px var(--label-font);
+  color: var(--dim);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.group-no-color:hover {
+  color: var(--bright);
 }
 
 /* An open macro: its canvas in a window over the one it's on. */

@@ -39,6 +39,9 @@ const wireClips = createComputedCache('wire clips', (editor: Editor, wire: TLSha
   areResultsEqual: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
 });
 
+/** Where a clip is on the page; it may be in a group. */
+const clipPoint = (editor: Editor, clip: TLShapeId): Point => editor.getShapePageTransform(clip).point().toJson();
+
 /** The clips a wire runs through, from its source to its destination. */
 export function getWireClips(editor: Editor, wire: TLShapeId): ClipBinding[] {
   return wireClips.get(editor, wire) ?? [];
@@ -64,7 +67,7 @@ const clipSlots = createComputedCache(
       const ends = getWireEnds(editor, b.fromId);
       return ends ? [{ id: b.fromId as string, ...ends }] : [];
     });
-    return slotOrder(members, shape, shape.props.axis) as TLShapeId[];
+    return slotOrder(members, clipPoint(editor, shape.id), shape.props.axis) as TLShapeId[];
   },
   { areResultsEqual: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
 );
@@ -78,7 +81,7 @@ export function getClipWires(editor: Editor, clip: TLShapeId): TLShapeId[] {
 function getWirePoints(editor: Editor, wireId: TLShapeId): Point[] {
   const ends = getWireEnds(editor, wireId);
   if (!ends) return [];
-  return [ends.source, ...getWireClips(editor, wireId).flatMap((b) => editor.getShape(b.toId) ?? []), ends.destination];
+  return [ends.source, ...getWireClips(editor, wireId).flatMap((b) => (editor.getShape(b.toId) ? [clipPoint(editor, b.toId)] : [])), ends.destination];
 }
 
 const clipFlows = createComputedCache('clip flow', (editor: Editor, shape: TLShape) => {
@@ -102,7 +105,7 @@ function getWireStops(editor: Editor, wireId: TLShapeId): Anchor[] {
     const route = getWireRoute(editor, wireId);
     const from = getRibbon(editor, wireId, i).map((id) => (id === wireId ? points[i - 1] : getWirePoints(editor, id)[getWireRoute(editor, id).indexOf(route[i]) - 1]));
     const previous = { x: from.reduce((s, p) => s + p.x, 0) / from.length, y: from.reduce((s, p) => s + p.y, 0) / from.length };
-    return slotAnchor(clip, clip.props.axis, slots.indexOf(wireId), slots.length, { previous, next: points[i + 1] }, clipFlows.get(editor, clip.id) ?? 1);
+    return slotAnchor(point, clip.props.axis, slots.indexOf(wireId), slots.length, { previous, next: points[i + 1] }, clipFlows.get(editor, clip.id) ?? 1);
   });
 }
 
@@ -167,7 +170,9 @@ export function getWireSegments(editor: Editor, wireId: TLShapeId): Segment[] {
  */
 export function getWireCasing(editor: Editor, wireId: TLShapeId): string {
   const behind = (a: TLShapeId, b: TLShapeId) => {
-    const [i, j] = [editor.getShape(a)?.index ?? '', editor.getShape(b)?.index ?? ''];
+    // Compared from the page down, as they may be in different groups. Cables are at the back of whatever they're in.
+    const depths = (id: TLShapeId) => [...editor.getShapeAncestors(id), editor.getShape(id)!].map((s) => (s.type === 'wire' ? `0${s.index}` : `1${s.index}`)).join(' ');
+    const [i, j] = [depths(a), depths(b)];
     return i < j || (i === j && a < b);
   };
   return getWireLegs(editor, wireId)
@@ -201,7 +206,7 @@ export function addToClip(editor: Editor, clipId: TLShapeId, wires: TLShapeId[])
   for (const wire of wires) {
     const route = getWireClips(editor, wire);
     if (route.some((b) => b.toId === clipId)) continue;
-    const at = nearestOn(cableSegments(getWireStops(editor, wire)), clip).segment;
+    const at = nearestOn(cableSegments(getWireStops(editor, wire)), clipPoint(editor, clipId)).segment;
     const before = route[at - 1]?.props.order ?? (route[at]?.props.order ?? 0) - 2;
     const after = route[at]?.props.order ?? before + 2;
     editor.createBinding({ type: 'clip', fromId: wire, toId: clipId, props: { order: (before + after) / 2 } });
@@ -233,7 +238,7 @@ export function clipWires(editor: Editor, wires: TLShapeId[], point?: Point): TL
 export function createClip(editor: Editor, wires: TLShapeId[], at: Point, axis: ClipAxis): TLShapeId {
   const id = createShapeId();
   editor.run(() => {
-    editor.createShape({ id, type: 'clip', x: at.x, y: at.y, props: { axis, label: '' } });
+    editor.createShape({ id, type: 'clip', parentId: editor.getCurrentPageId(), x: at.x, y: at.y, props: { axis, label: '' } });
     addToClip(editor, id, wires);
   });
   return id;

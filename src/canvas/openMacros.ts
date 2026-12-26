@@ -1,6 +1,6 @@
 /** Which macros are open, and moving what's edited in them back to the canvas they're on. */
 import { atom, type Editor, type TLShapeId } from 'tldraw';
-import { describeModule, isMacro, type MacroContent } from './macros';
+import { describeModule, isMacro, PAGE, type MacroContent } from './macros';
 import type { ModuleShape } from './ModuleShapeUtil';
 import { nodeIdOf } from './scope';
 import { insideId } from '../audio/compile';
@@ -71,7 +71,7 @@ export function linkMacro(editor: Editor, open: OpenMacro): () => void {
   const content = getMacro(parent, shapeId)?.props.macro;
   if (content && !editor.getCurrentPageShapes().length) {
     const page = editor.getCurrentPageId();
-    editor.run(() => store.put([...content.shapes.map((s) => ({ ...s, parentId: page })), ...content.bindings]), { history: 'ignore' });
+    editor.run(() => store.put([...content.shapes.map((s) => (s.parentId === PAGE ? { ...s, parentId: page } : s)), ...content.bindings]), { history: 'ignore' });
     editor.clearHistory();
   }
 

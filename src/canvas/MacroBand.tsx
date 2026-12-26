@@ -1,5 +1,6 @@
 import { useEditor, useValue } from 'tldraw';
 import { useRef, type PointerEvent } from 'react';
+import { notALogin } from '../ui/notALogin';
 import { drawMiniature } from '../ui/macroViz';
 import { useFrame } from '../ui/frames';
 import { setupCanvas, wantsResize } from '../ui/signal';
@@ -68,6 +69,7 @@ export function SocketBand({ shape, params, setParam }: { shape: ModuleShape; pa
   return (
     <div className="socket">
       <input
+        {...notALogin}
         value={String(params.name ?? '')}
         aria-label="Name on the macro"
         title="Name on the macro"

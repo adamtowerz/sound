@@ -1,6 +1,7 @@
 import { HTMLContainer, Rectangle2d, ShapeUtil, T, useEditor, useIsEditing, useValue, type Editor, type RecordProps, type TLShape, type TLShapeId } from 'tldraw';
 import { useEffect, useRef, useState } from 'react';
 import { engine } from '../audio/engine';
+import { notALogin } from '../ui/notALogin';
 import type { PortSpec } from '../audio/types';
 import { useFrame } from '../ui/frames';
 import { COLORS, latest, levels, samples, setupCanvas } from '../ui/signal';
@@ -196,6 +197,7 @@ function ClipName({ clip, placeholder, style }: { clip: ClipShape; placeholder: 
   };
   return (
     <input
+      {...notALogin}
       className="clip-label clip-name"
       style={{ ...style, width: `${Math.max(text.length, placeholder.length, 4) + 3}ch` }}
       ref={input}
